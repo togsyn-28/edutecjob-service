@@ -1,0 +1,115 @@
+package com.togsyn.tech.exception;
+
+import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.MDC;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import com.togsyn.tech.dto.ErrorResponse;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.UUID;
+
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+    private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+
+    @ExceptionHandler(UserNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleUserNotFound(
+            UserNotFoundException ex, HttpServletRequest request) {
+        logger.error(" HandleUserNotFound :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("USER_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ErrorResponse> handleException(Exception ex, HttpServletRequest request) {
+        logger.error("HandleException :: Unexpected exception occured", ex);
+        ErrorResponse error = new ErrorResponse();
+
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("INTERNAL_SERVER_ERROR");
+        error.setMessage("Something went wrong");
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+
+
+
+    }
+    @ExceptionHandler(InsufficientBalanceException.class)
+    public ResponseEntity<ErrorResponse> handleInsufficientBalance(
+            InsufficientBalanceException ex,
+            HttpServletRequest request) {
+
+        logger.error(
+                "HandleInsufficientBalance :: {}",
+                ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("INSUFFICIENT_BALANCE");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(error);
+    }
+    @ExceptionHandler(WalletNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleWalletNotFound(
+            WalletNotFoundException ex,
+            HttpServletRequest request) {
+        logger.error("HandleWalletNotFound :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("WALLET_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
+    @ExceptionHandler(UserAlreadyExistsException.class)
+    public ResponseEntity<ErrorResponse> handleUserAlreadyExists(
+            UserAlreadyExistsException ex,
+            HttpServletRequest request) {
+
+        logger.error("HandleUserAlreadyExists :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("USER_ALREADY_EXISTS");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+    }
+    @ExceptionHandler(NotificationNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNotificationNotFound(NotificationNotFoundException ex, HttpServletRequest request) {
+        logger.error("HandleNotificationNotFound :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("NOTIFICATION_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
+}
+
