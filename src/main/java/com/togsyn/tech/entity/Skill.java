@@ -1,10 +1,15 @@
 package com.togsyn.tech.entity;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+
 import java.util.List;
 
 @Entity
 @Table(name = "skills")
+@Getter
+@Setter
 public class Skill {
 
     @Id
@@ -17,27 +22,4 @@ public class Skill {
     @OneToMany(mappedBy = "skill", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<SubSkill> subSkills;
 
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public String getSkillName() {
-        return skillName;
-    }
-
-    public void setSkillName(String skillName) {
-        this.skillName = skillName;
-    }
-
-    public List<SubSkill> getSubSkills() {
-        return subSkills;
-    }
-
-    public void setSubSkills(List<SubSkill> subSkills) {
-        this.subSkills = subSkills;
-    }
 }

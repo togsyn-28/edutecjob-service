@@ -43,13 +43,11 @@ public class SkillController {
         return countryRepository.findAll();
     }
 
-    // ✅ Get states by countryId
     @GetMapping("/states/{countryId}")
     public List<State> getStates(@PathVariable Long countryId) {
         return stateRepository.findByCountryId(countryId);
     }
 
-    // ✅ Get cities by stateId
     @GetMapping("/cities/{stateId}")
     public List<City> getCities(@PathVariable Long stateId) {
         return cityRepository.findByStateId(stateId);

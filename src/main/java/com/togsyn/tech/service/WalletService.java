@@ -1,4 +1,5 @@
 package com.togsyn.tech.service;
+
 import com.togsyn.tech.exception.InsufficientBalanceException;
 import com.togsyn.tech.exception.WalletNotFoundException;
 import com.togsyn.tech.repo.WalletRepository;
@@ -7,8 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-
-import java.util.Collections;
 import java.util.Map;
 import java.util.List;
 import java.util.HashMap;
@@ -30,17 +29,16 @@ public class WalletService {
     private WalletTransactionRepository txnRepo;
 
 
-
     public Wallet createWallet(Long userId) {
         Wallet wallet = new Wallet();
         //wallet.setUserId(userId);
-        wallet.setBalance(0);
+        wallet.setBalance(0.0);
         return walletRepo.save(wallet);
     }
 
-    public Wallet rechargeWallet(Long userId, Integer amount) {
+    public Wallet rechargeWallet(Long userId, Double amount) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
-        if(wallet == null){
+        if (wallet == null) {
             logger.warn("Wallet not found for userId:{}", userId);
             throw new WalletNotFoundException("Wallet not found");
         }
@@ -48,20 +46,26 @@ public class WalletService {
         walletRepo.save(wallet);
         logger.info("Wallet recharged successfully. userId:{} amount:{} balance:{}", userId, amount, wallet.getBalance());
 
-        WalletTransaction txn = new WalletTransaction(wallet.getWalletId(), amount, "RECHARGE", "SUCCESS");
+        WalletTransaction txn =
+                WalletTransaction.builder()
+                        .walletId(wallet.getWalletId())
+                        .amount(amount)
+                        .txnType("RECHARGE")
+                        .status("SUCCESS")
+                        .build();
         txnRepo.save(txn);
 
         return wallet;
     }
 
-    public Wallet payFromWallet(Long userId, Integer amount) {
+    public Wallet payFromWallet(Long userId, Double amount) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
-        if(wallet == null){
-            logger.warn("Wallet not found for userId:{}",userId);
+        if (wallet == null) {
+            logger.warn("Wallet not found for userId:{}", userId);
             throw new WalletNotFoundException("Wallet not found");
         }
         if (wallet.getBalance() < amount) {
-            logger.warn("Insufficient balance. userId:{} balance:{} amount:{}",userId,wallet.getBalance(),amount);
+            logger.warn("Insufficient balance. userId:{} balance:{} amount:{}", userId, wallet.getBalance(), amount);
 
             throw new InsufficientBalanceException("Insufficient balance");
         }
@@ -69,13 +73,19 @@ public class WalletService {
         walletRepo.save(wallet);
         logger.info("Wallet payment successful. userId:{} amount:{} remainingBalance:{}", userId, amount, wallet.getBalance());
 
-        WalletTransaction txn = new WalletTransaction(wallet.getWalletId(), amount, "PAYMENT", "SUCCESS");
+        WalletTransaction txn =
+                WalletTransaction.builder()
+                        .walletId(wallet.getWalletId())
+                        .amount(amount)
+                        .txnType("RECHARGE")
+                        .status("SUCCESS")
+                        .build();
         txnRepo.save(txn);
 
         return wallet;
     }
 
-    public Integer getBalance(Long userId) {
+    public Double getBalance(Long userId) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
         if (wallet == null) {
             logger.warn("Wallet not found for userId:{}", userId);
@@ -106,7 +116,7 @@ public class WalletService {
             accessToken = accessToken.substring(7);
         }
         headers.setBearerAuth(accessToken);
-        HttpEntity<Map<String,Object>> entity = new HttpEntity<>(payload, headers);
+        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
 
         if (method.equals("razorpay")) {
             url = "http://localhost:8081/api/payments/razorpay/create-order";

@@ -1,9 +1,13 @@
 package com.togsyn.tech.entity;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "student_profile_interests")
+@Getter
+@Setter
 public class StudentProfileInterest {
 
     @Id
@@ -11,34 +15,10 @@ public class StudentProfileInterest {
     private Long id;
 
     @ManyToOne
-    @JoinColumn(name="student_profile_id")
+    @JoinColumn(name = "student_profile_id")
     private StudentProfile studentProfile;
 
     @ManyToOne
     @JoinColumn(name = "sub_skill_id")
     private SubSkill subSkill;
-
-    public Long getId() {
-        return id;
-    }
-
-    public void setId(Long id) {
-        this.id = id;
-    }
-
-    public StudentProfile getStudentProfile() {
-        return studentProfile;
-    }
-
-    public void setStudentProfile(StudentProfile studentProfile) {
-        this.studentProfile = studentProfile;
-    }
-
-    public SubSkill getSubSkill() {
-        return subSkill;
-    }
-
-    public void setSubSkill(SubSkill subSkill) {
-        this.subSkill = subSkill;
-    }
 }

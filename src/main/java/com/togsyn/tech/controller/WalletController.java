@@ -41,13 +41,13 @@ public class WalletController {
     // Deduct payment
     @PostMapping("/pay")
     public ResponseEntity<Wallet> payFromWallet(@RequestParam Long userId,
-                                                @RequestParam Integer amount) {
+                                                @RequestParam Double amount) {
         return ResponseEntity.ok(walletService.payFromWallet(userId, amount));
     }
 
     // Get balance
     @GetMapping("/balance/{userId}")
-    public ResponseEntity<Integer> getBalance(@PathVariable Long userId) {
+    public ResponseEntity<Double> getBalance(@PathVariable Long userId) {
         return ResponseEntity.ok(walletService.getBalance(userId));
     }
 
@@ -60,7 +60,7 @@ public class WalletController {
     @PostMapping("/update-balance")
     public ResponseEntity<String> updateBalance(@RequestBody Map<String, Object> payload) {
         Long userId = Long.valueOf(payload.get("userId").toString());
-        Integer amount = Integer.valueOf(payload.get("amount").toString());
+        Double amount = Double.valueOf(payload.get("amount").toString());
         walletService.rechargeWallet(userId, amount);
         return ResponseEntity.ok("Balance updated after payment success");
     }

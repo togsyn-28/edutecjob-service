@@ -1,4 +1,10 @@
 package com.togsyn.tech.repo;
 
-public interface StudentProfileRepository {
+import com.togsyn.tech.entity.StudentProfile;
+import org.springframework.data.jpa.repository.JpaRepository;
+import java.util.Optional;
+
+public interface StudentProfileRepository extends JpaRepository<StudentProfile, Long> {
+
+    Optional<StudentProfile> findByUserDetails_Id(Long userId);
 }

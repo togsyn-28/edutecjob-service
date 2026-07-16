@@ -2,9 +2,13 @@ package com.togsyn.tech.entity;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "user_subskills")
+@Getter
+@Setter
 public class UserSubskill {
 
     @Id
@@ -27,17 +31,5 @@ public class UserSubskill {
     @JoinColumn(name = "subskill_id", referencedColumnName = "id")
     private SubSkill subskill;
 
-    // ===== GETTERS & SETTERS =====
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-
-    public UserDetails getUserDetails() { return userDetails; }
-    public void setUserDetails(UserDetails userDetails) { this.userDetails = userDetails; }
-
-    public Skill getSkill() { return skill; }
-    public void setSkill(Skill skill) { this.skill = skill; }
-
-    public SubSkill getSubskill() { return subskill; }
-    public void setSubskill(SubSkill subskill) { this.subskill = subskill; }
 }
 

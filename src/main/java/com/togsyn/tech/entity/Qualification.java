@@ -1,9 +1,13 @@
 package com.togsyn.tech.entity;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "qualifications")
+@Getter
+@Setter
 public class Qualification {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -27,7 +31,6 @@ public class Qualification {
     public void setName(String name) {
         this.name = name;
     }
-// getters and setters
 }
 
 

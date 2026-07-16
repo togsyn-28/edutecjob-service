@@ -3,9 +3,13 @@ package com.togsyn.tech.entity;
 import com.fasterxml.jackson.annotation.JsonBackReference;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
 
 @Entity
 @Table(name = "cities")
+@Getter
+@Setter
 public class City {
 
     @Id
@@ -15,19 +19,9 @@ public class City {
     @Column(name = "city_name", nullable = false)
     private String cityName;
 
-    // Many cities belong to one state
     @ManyToOne
     @JoinColumn(name = "state_id", nullable = false)
     @JsonBackReference
     private State state;
 
-    // ===== GETTERS & SETTERS =====
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-
-    public String getCityName() { return cityName; }
-    public void setCityName(String cityName) { this.cityName = cityName; }
-
-    public State getState() { return state; }
-    public void setState(State state) { this.state = state; }
 }

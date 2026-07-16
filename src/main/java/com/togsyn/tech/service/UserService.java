@@ -1,11 +1,8 @@
 package com.togsyn.tech.service;
 
-import com.togsyn.tech.dto.UserDetailsDTO;
-import com.togsyn.tech.dto.UserSubskillDTO;
-import com.togsyn.tech.dto.WalletDTO;
-import com.togsyn.tech.dto.AddressDTO;
-import com.togsyn.tech.dto.UserSkillDTO;
-import com.togsyn.tech.dto.NotificationDTO;
+import com.togsyn.tech.dto.*;
+
+
 import com.togsyn.tech.entity.*;
 import com.togsyn.tech.exception.InsufficientBalanceException;
 import com.togsyn.tech.exception.NotificationNotFoundException;
@@ -15,6 +12,7 @@ import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.KeycloakUtility;
 import jakarta.persistence.criteria.Predicate;
 import org.jspecify.annotations.NullMarked;
+import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,6 +20,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,15 +32,52 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
-
 @Service
 public class UserService {
-    private static final Logger logger= LoggerFactory.getLogger(UserService.class);
+    private static final Logger logger = LoggerFactory.getLogger(UserService.class);
+
+    @Autowired
+    private TeacherProfileRepository teacherProfileRepository;
+
+    @Autowired
+    private TeacherProfileSkillRepository teacherProfileSkillRepository;
+
+    @Autowired
+    private StudentProfileRepository studentProfileRepository;
+
+
+    @Autowired
+    private JobSeekerProfileRepository jobSeekerProfileRepository;
+
+    @Autowired
+    private JobSeekerSkillRepository jobSeekerSkillRepository;
+
+    @Autowired
+    private RecruiterProfileRepository recruiterProfileRepository;
+
+    @Autowired
+    private UserRoleRepository userRoleRepository;
+
+    @Autowired
+    private ModelMapper modelMapper;
+
     @Autowired
     private UserDetailsRepository userDetailsRepository;
 
     @Autowired
+    private WalletService walletService;
+
+    @Autowired
+    private WalletRepository walletRepository;
+
+    @Autowired
+    private WalletTransactionRepository walletTransactionRepository;
+
+    @Autowired
     private SkillRepository skillRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
 
     @Autowired
     private SubSkillRepository subSkillRepository;
@@ -50,132 +86,280 @@ public class UserService {
     private KeycloakUtility keycloakUtility;
 
     @Autowired
-    private CountryRepository countryRepository;
-
-    @Autowired
-    private StateRepository stateRepository;
-
-    @Autowired
-    private CityRepository cityRepository;
-
-    private UserDetails User;
-
-    @Autowired
-    private WalletRepository walletRepository;
+    private KeycloakService keycloakService;
 
     @Autowired
     private ViewCountRepository viewCountRepository;
 
     @Autowired
-    private UserNotificationRepository userNotificationRepository;
+    private NotificationRepository userNotificationRepository;
 
     @Autowired
-    private UserSkillRepository userSkillRepository;
-
-    @Autowired
-    private RoleRepository roleRepository;
+    private CountryRepository countryRepository;
 
 
 
 
 
 
-   /* // ================= SAVE MORE INFO =================
-    public void saveMoreInfo(UserDetailsDTO dto) {
-        UserDetails user = userDetailsRepository.findByEmail(dto.getEmail());
-        logger.info("Save more info request received for email:{}",dto.getEmail());
-        if (user == null) {
-            logger.warn("saveMoreInfo requested for non existing email:{}", dto.getEmail());
-            throw new UserNotFoundException("User not found");
+
+    // ================= SAVE MORE INFO =================
+
+    @Transactional
+    public void saveUserProfile(UserDetailsDTO dto) {
+
+        UserDetails user =
+                getUser(dto.getUserId());
+
+        updateBasicInfo(user, dto);
+
+        saveAddress(user, dto.getAddress());
+
+        saveRoles(user, dto.getRoles());
+
+        saveTeacherProfile(user, dto.getTeacherProfile());
+
+        saveStudentProfile(user, dto.getStudentProfile());
+
+        saveJobSeekerProfile(user, dto.getJobSeekerProfile());
+
+        saveRecruiterProfile(user, dto.getRecruiterProfile());
+
+        userDetailsRepository.save(user);
+
+        logger.info(
+                "Profile saved successfully. userId:{}",
+                user.getUserId());
+    }
+
+    private void saveRecruiterProfile(UserDetails user, RecruiterProfileDTO dto) {
+
+        if (dto == null) {
+            return;
         }
 
-        updateKeycloakRole(dto.getEmail(), dto.getRole());
+        RecruiterProfile profile = recruiterProfileRepository.findByUserDetails_Id(user.getId()).orElse(new RecruiterProfile());
 
-        // ===== BASIC INFO =====
-//        Role role = roleRepository .findByRoleName(dto.getRole())
-//                        .orElseThrow(() -> new RuntimeException("Role not found"));
-        //user.setRole(role);
-        user.setGender(dto.getGender());
+        profile.setUserDetails(user);
+
+        profile.setCompanyName(dto.getCompanyName());
+
+        profile.setCompanyLogo(dto.getCompanyLogo());
+
+        profile.setWebsite(dto.getWebsite());
+
+        profile.setIndustry(dto.getIndustry());
+
+        profile.setCompanySize(dto.getCompanySize());
+
+        profile.setAboutCompany(dto.getAboutCompany());
+
+        recruiterProfileRepository.save(profile);
+    }
+
+    private UserDetails getUser(
+            String userId) {
+
+        return userDetailsRepository.findByUserId(userId);
+    }
+
+    private void updateBasicInfo(UserDetails user, UserDetailsDTO dto) {
+
+        user.setFirstName(dto.getFirstName());
+
+        user.setLastName(dto.getLastName());
+
         user.setPhone(dto.getPhone());
-        user.setExperience(dto.getExperience());
-        user.setQualification(dto.getQualification());
-        user.setSubject(dto.getSubject());
-        user.setDescription(dto.getDescription());
-        user.setMode(dto.getMode());
-        user.setBudgetAmount(dto.getBudgetAmount());
-        user.setBudgetType(dto.getBudgetType());
-        user.setCurrency(dto.getCurrency());
+
         user.setProfilePhoto(dto.getProfilePhoto());
 
-        // ===== ADDRESS =====
-        if (dto.getAddress() != null) {
-            AddressDTO addressDTO = dto.getAddress();
-            Address address = user.getAddress();
-            if (address == null) {
-                address = new Address();
-                address.setUserDetails(user);
-            }
+        user.setActive(true);
+    }
 
-            address.setAddressLine1(addressDTO.getAddressLine1());
-            address.setAddressLine2(addressDTO.getAddressLine2());
-            address.setCountryCode(addressDTO.getCountryCode());
-            address.setStateCode(addressDTO.getStateCode());
-            address.setCity(addressDTO.getCity());
-            address.setZipCode(addressDTO.getZipCode());
+    private void saveAddress(UserDetails user, AddressDTO dto) {
 
-            user.setAddress(address);
+        if (dto == null) {
+            return;
         }
 
-        // ===== SKILL =====
-        if (dto.getUserSkill() != null) {
-            Skill skillDTO = dto.getUserSkill().getSkill();
-            Skill skill = skillRepository.findById(skillDTO.getId())
-                    .orElseThrow(() -> new RuntimeException("Skill not found"));
+        Address address = user.getAddress();
 
-            UserSkill userSkill = user.getUserSkill();
-            if (userSkill == null) {
-                userSkill = new UserSkill();
-                userSkill.setUserDetails(user);
-            }
-            userSkill.setSkill(skill);
+        if (address == null) {
 
-            user.setUserSkill(userSkill);
+            address = new Address();
+
+            address.setUserDetails(user);
         }
 
-        // ===== SUBSKILLS =====
-        if (dto.getUserSubskills() != null && !dto.getUserSubskills().isEmpty()) {
-            List<UserSubskill> userSubskills = new ArrayList<>();
+        address.setAddressLine1(dto.getAddressLine1());
 
-            for (UserSubskillDTO subskillDTO : dto.getUserSubskills()) {
-                SubSkill subskill = subSkillRepository.findById(subskillDTO.getSubskill().getId())
-                        .orElseThrow(() -> new RuntimeException("Subskill not found"));
+        address.setAddressLine2(dto.getAddressLine2());
 
-                UserSubskill userSubskill = new UserSubskill();
-                userSubskill.setUserDetails(user);
-                userSubskill.setSkill(user.getUserSkill().getSkill());
-                userSubskill.setSubskill(subskill);
+        address.setCountryCode(dto.getCountryCode());
 
-                userSubskills.add(userSubskill);
-            }
+        address.setStateCode(dto.getStateCode());
 
-            user.setUserSubskills(userSubskills);
+        address.setCity(dto.getCity());
+
+        address.setZipCode(dto.getZipCode());
+
+        user.setAddress(address);
+    }
+
+    private void saveRoles(UserDetails user, List<String> roles) {
+
+        user.getUserRoles().clear();
+
+        if (roles == null || roles.isEmpty()) {
+            return;
         }
 
-        UserDetails savedUser = userDetailsRepository.save(user);
-        logger.info(" More info saved successfully for userId:{}", savedUser.getUserId());
-        generateNotifications(savedUser);
-    }*/
+        for (String roleName : roles) {
 
-    public UserDetailsDTO getUserByUserId(String userId){
-        logger.info("Fetching user profile for userId:{}",userId);
-        UserDetails user= userDetailsRepository.findByUserId(userId);
-        if(user==null){
+            Role role = roleRepository.findByRoleCode(roleName).orElseThrow(() -> new RuntimeException(roleName + " role not found"));
+
+            UserRole userRole = new UserRole();
+
+            userRole.setUserDetails(user);
+
+            userRole.setRole(role);
+
+            user.getUserRoles().add(userRole);
+
+            updateKeycloakRole(user.getEmail(), roleName);
+        }
+    }
+
+    private void saveTeacherProfile(UserDetails user, TeacherProfileDTO dto) {
+
+        if (dto == null) {
+            return;
+        }
+
+        TeacherProfile profile = teacherProfileRepository.findByUserDetails_Id(user.getId()).orElse(new TeacherProfile());
+
+        profile.setUserDetails(user);
+
+        profile.setHeadline(dto.getHeadline());
+
+        profile.setExperienceYears(dto.getExperienceYears());
+
+        profile.setBudget(dto.getBudget());
+
+        profile.setCurrency(dto.getCurrency());
+
+        profile.setMode(dto.getMode());
+
+        profile.setGender(dto.getGender());
+
+        profile.setAboutMe(dto.getAboutMe());
+
+        profile.setActive(true);
+
+        teacherProfileRepository.save(profile);
+
+        saveTeacherSkills(profile, dto.getSkills());
+    }
+
+    private void saveTeacherSkills(TeacherProfile profile, List<TeacherProfileSkillDTO> skills) {
+
+        if (skills == null) {
+            return;
+        }
+
+        teacherProfileSkillRepository.deleteByTeacherProfileId(profile.getId());
+
+        List<TeacherProfileSkill> entities = new ArrayList<>();
+
+        for (TeacherProfileSkillDTO dto : skills) {
+
+            SubSkill subSkill = subSkillRepository.findById(dto.getSubSkillId()).orElseThrow(() -> new RuntimeException("SubSkill not found"));
+
+            TeacherProfileSkill skill = new TeacherProfileSkill();
+
+            skill.setTeacherProfile(profile);
+
+            skill.setSubSkill(subSkill);
+
+            skill.setYearsOfExperience(dto.getYearsOfExperience());
+
+            skill.setPrimarySkill(dto.getPrimarySkill());
+
+            entities.add(skill);
+        }
+
+        teacherProfileSkillRepository.saveAll(entities);
+    }
+
+    private void saveStudentProfile(UserDetails user, StudentProfileDTO dto) {
+
+        if (dto == null) {
+            return;
+        }
+
+        StudentProfile profile = studentProfileRepository.findByUserDetails_Id(user.getId()).orElse(new StudentProfile());
+
+        profile.setUserDetails(user);
+
+        profile.setQualification(dto.getQualification());
+
+        profile.setLearningGoal(dto.getLearningGoal());
+
+        profile.setBudget(dto.getBudget());
+
+        profile.setCurrency(dto.getCurrency());
+
+        profile.setGender(dto.getGender());
+
+        studentProfileRepository.save(profile);
+    }
+
+    private void saveJobSeekerProfile(UserDetails user, JobSeekerProfileDTO dto) {
+
+        if (dto == null) {
+            return;
+        }
+
+        JobSeekerProfile profile = jobSeekerProfileRepository.findByUserDetails_Id(user.getId()).orElse(new JobSeekerProfile());
+
+        profile.setUserDetails(user);
+
+        profile.setCurrentDesignation(dto.getCurrentDesignation());
+
+        profile.setCurrentCompany(dto.getCurrentCompany());
+
+        profile.setExperienceYears(dto.getExperienceYears());
+
+        profile.setExpectedSalary(dto.getExpectedSalary());
+
+        profile.setResumeUrl(dto.getResumeUrl());
+
+        profile.setAboutMe(dto.getAboutMe());
+
+        jobSeekerProfileRepository.save(profile);
+    }
+
+
+
+    public UserDetailsDTO getUserByUserId(String userId) {
+
+        logger.info("Fetching user profile for userId:{}", userId);
+
+        UserDetails user = userDetailsRepository.findByUserId(userId);
+
+        if (user == null) {
+
             logger.warn("User profile not found for userId:{}", userId);
+
             throw new UserNotFoundException("User not found");
         }
-        logger.info("User profile fetched successfully for userId:{}",userId);
-        return mapToUserMoreInfoDTO(user);
+
+        logger.info("User profile fetched successfully for userId:{}", userId
+        );
+
+        return mapToUserDTO(user);
     }
+
 
 
 
@@ -210,8 +394,6 @@ public class UserService {
         }
     }
 
-
-
     // ================= GET ALL SKILLS =================
     public List<Skill> getAllSkills() {
         logger.info("Fetching all skills from repository");
@@ -219,408 +401,353 @@ public class UserService {
         logger.info("Total skills fetched:{}", skills.size());
         return skills;
     }
+
     @NullMarked
-    public Page<UserDetailsDTO> getOppositeUsers(String role, Pageable pageable, Map<String, String> filters) {
-        String oppositeRole = role.equalsIgnoreCase("student") ? "teacher" : "student";
+    public Page<UserDetailsDTO> getOppositeUsers(
+            String role,
+            Pageable pageable,
+            Map<String, String> filters) {
 
+        String oppositeRole =
+                role.equalsIgnoreCase("student")
+                        ? "TEACHER"
+                        : "STUDENT";
 
-        Specification<UserDetails> spec = (root, query, cb) -> {
-            List<Predicate> predicates = new ArrayList<>();
-            predicates.add(cb.equal(cb.lower(root.get("role").get("roleName")),
+        Specification<UserDetails> spec =
+                (root, query, cb) -> {
+
+                    List<Predicate> predicates =
+                            new ArrayList<>();
+
+                    /*
+                     * ROLE FILTER
+                     */
+                    predicates.add(
+                            cb.equal(
+                            cb.lower(
+                                    root.join("userRoles")
+                                            .join("role")
+                                            .get("roleName")
+                            ),
                             oppositeRole.toLowerCase()
                     )
-            );
-            if (filters.containsKey("state")) {
-                predicates.add(cb.equal(root.get("address").get("stateCode"), filters.get("state")));
-            }
-            if (filters.containsKey("city")) {
-                predicates.add(cb.equal(root.get("address").get("city"), filters.get("city")));
-            }
-            if (filters.containsKey("country")) {
-                predicates.add(cb.equal(root.get("address").get("countryCode"), filters.get("country")));
-            }
-            if (filters.containsKey("gender")) {
-                predicates.add(cb.equal(root.get("gender"), filters.get("gender")));
-            }
-            if (filters.containsKey("budget")) {
-                predicates.add(cb.lessThanOrEqualTo(root.get("budgetAmount"), Double.valueOf(filters.get("budget"))));
+                );
 
-            }
-            if (filters.containsKey("skill")) {
-                predicates.add(cb.equal(root.join("userSkill").get("skill").get("id"), Long.valueOf(filters.get("skill"))));
-            }
-            if (filters.containsKey("subskill")) {
-                predicates.add(cb.like(root.join("userSubskills").join("subskill").get("name"),
-                        "%" + filters.get("subskill") + "%"));
-            }
-            if (filters.containsKey("active")) {
-                boolean activeFilter = Boolean.parseBoolean(filters.get("active"));
-                predicates.add(cb.equal(root.get("active"), activeFilter));
-            }
+                    /*
+                     * ACTIVE FILTER
+                     */
+                    if (filters.containsKey("active")) {
 
-            // ✅ Created Date filter
-            if (filters.containsKey("createdOn")) {
-                String createdOn = filters.get("createdOn");
-                LocalDateTime now = LocalDateTime.now();
+                  predicates.add(
+                                cb.equal(
+                                root.get("active"),
+                                Boolean.parseBoolean(
+                                        filters.get("active"))
+                        )
+                    );
+                    }
 
-                switch (createdOn) {
-                    case "TODAY":
-                        predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.toLocalDate().atStartOfDay()));
-                        break;
-                    case "YESTERDAY":
-                        predicates.add(cb.between(root.get("createdDate"),
-                                now.minusDays(1).toLocalDate().atStartOfDay(),
-                                now.toLocalDate().atStartOfDay()));
-                        break;
-                    case "LAST_7_DAYS":
-                        predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusDays(7)));
-                        break;
-                    case "LAST_30_DAYS":
-                        predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusDays(30)));
-                        break;
-                    case "LAST_3_MONTHS":
-                        predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusMonths(3)));
-                        break;
-                    case "LAST_6_MONTHS":
-                        predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusMonths(6)));
-                        break;
-                    case "LAST_1_YEAR":
-                        predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusYears(1)));
-                        break;
-                    case "CUSTOM":
-                        if (filters.containsKey("startDate") && filters.containsKey("endDate")) {
-                            LocalDateTime start = LocalDate.parse(filters.get("startDate")).atStartOfDay();
-                            LocalDateTime end = LocalDate.parse(filters.get("endDate")).atTime(LocalTime.MAX);
-                            predicates.add(cb.between(root.get("createdDate"), start, end));
+                    /*
+                     * COUNTRY FILTER
+                     */
+                    if (filters.containsKey("country")) {
+
+                        predicates.add(
+                                cb.equal(
+                                        root.join("address")
+                                                .get("countryCode"),
+                                        filters.get("country")
+                                )
+                        );
+                    }
+
+                    /*
+                     * STATE FILTER
+                     */
+                    if (filters.containsKey("state")) {
+
+                        predicates.add(
+                                cb.equal(
+                                        root.join("address")
+                                                .get("stateCode"),
+                                        filters.get("state")
+                                )
+                        );
+                    }
+
+                    /*
+                     * CITY FILTER
+                     */
+                    if (filters.containsKey("city")) {
+
+                        predicates.add(
+                                cb.equal(
+                                        root.join("address")
+                                                .get("city"),
+                                        filters.get("city")
+                                )
+                        );
+                    }
+
+                    /*
+                     * CREATED DATE FILTER
+                     */
+                    if (filters.containsKey("createdOn")) {
+
+                        String createdOn =
+                                filters.get("createdOn");
+
+                        LocalDateTime now =
+                                LocalDateTime.now();
+
+                        switch (createdOn) {
+
+                            case "TODAY" -> predicates.add(
+                                    cb.greaterThanOrEqualTo(
+                                            root.get("createdDate"),
+                                            now.toLocalDate()
+                                                    .atStartOfDay()
+                                    )
+                            );
+
+                            case "YESTERDAY" -> predicates.add(
+                                    cb.between(
+                                            root.get("createdDate"),
+                                            now.minusDays(1)
+                                                    .toLocalDate()
+                                                    .atStartOfDay(),
+                                            now.toLocalDate()
+                                                    .atStartOfDay()
+                                    )
+                            );
+
+                            case "LAST_7_DAYS" -> predicates.add(
+                                    cb.greaterThanOrEqualTo(
+                                            root.get("createdDate"),
+                                            now.minusDays(7)
+                                    )
+                            );
+
+                            case "LAST_30_DAYS" -> predicates.add(
+                                    cb.greaterThanOrEqualTo(
+                                            root.get("createdDate"),
+                                            now.minusDays(30)
+                                    )
+                            );
+
+                            case "LAST_3_MONTHS" -> predicates.add(
+                                    cb.greaterThanOrEqualTo(
+                                            root.get("createdDate"),
+                                            now.minusMonths(3)
+                                    )
+                            );
+
+                            case "LAST_6_MONTHS" -> predicates.add(
+                                    cb.greaterThanOrEqualTo(
+                                            root.get("createdDate"),
+                                            now.minusMonths(6)
+                                    )
+                            );
+
+                            case "LAST_1_YEAR" -> predicates.add(
+                                    cb.greaterThanOrEqualTo(
+                                            root.get("createdDate"),
+                                            now.minusYears(1)
+                                    )
+                            );
+
+                            case "CUSTOM" -> {
+
+                                if (filters.containsKey("startDate")
+                                        && filters.containsKey("endDate")) {
+
+                                    LocalDateTime start =
+                                            LocalDate.parse(
+                                                    filters.get("startDate")
+                                            ).atStartOfDay();
+
+                                    LocalDateTime end =
+                                            LocalDate.parse(
+                                                    filters.get("endDate")
+                                            ).atTime(LocalTime.MAX);
+
+                                    predicates.add(
+                                            cb.between(
+                                                    root.get("createdDate"),
+                                                    start,
+                                                    end
+                                            )
+                                    );
+                                }
+                            }
                         }
-                        break;
-                }
-            }
-
-            return cb.and(predicates.toArray(new Predicate[0]));
-        };
-
-        Page<UserDetails> users = userDetailsRepository.findAll(spec, pageable);
-
-        return users.map(user -> {
-            UserDetailsDTO dto = new UserDetailsDTO();
-            dto.setId(user.getId());
-            dto.setUserId(user.getUserId());
-            dto.setEmail(user.getEmail());
-//            dto.setRole(user.getRole()!= null
-//                    ? user.getRole().getRoleName() :null );
-            dto.setGender(user.getGender());
-            dto.setPhone(user.getPhone());
-            dto.setExperience(user.getExperience());
-            dto.setQualification(user.getQualification());
-            dto.setSubject(user.getSubject());
-            dto.setDescription(user.getDescription());
-            dto.setMode(user.getMode());
-            dto.setBudgetAmount(user.getBudgetAmount());
-            dto.setBudgetType(user.getBudgetType());
-            dto.setCurrency(user.getCurrency());
-            dto.setProfilePhoto(user.getProfilePhoto());
-            //dto.setActive(user.isActive());
-            dto.setCreatedDate(user.getCreatedDate());
-            dto.setUpdatedDate(user.getUpdatedDate());
-            // ===== Address DTO =====
-
-            AddressDTO addressDTO = null;
-            if (user.getAddress() != null) {
-                String countryName = user.getAddress().getCountryCode();
-                String stateName = user.getAddress().getStateCode();
-                String cityName = user.getAddress().getCity();
-
-                try {
-                    if (user.getAddress().getCountryCode() != null) {
-                        Long countryId = Long.valueOf(user.getAddress().getCountryCode());
-                        countryName = countryRepository.findById(countryId)
-                                .map(Country::getCountryName)
-                                .orElse(user.getAddress().getCountryCode());
                     }
-                } catch (NumberFormatException ignored) {}
 
-                try {
-                    if (user.getAddress().getStateCode() != null) {
-                        Long stateId = Long.valueOf(user.getAddress().getStateCode());
-                        stateName = stateRepository.findById(stateId)
-                                .map(State::getStateName)
-                                .orElse(user.getAddress().getStateCode());
-                    }
-                } catch (NumberFormatException ignored) {}
+                    query.distinct(true);
 
-                try {
-                    if (user.getAddress().getCity() != null) {
-                        Long cityId = Long.valueOf(user.getAddress().getCity());
-                        cityName = cityRepository.findById(cityId)
-                                .map(City::getCityName)
-                                .orElse(user.getAddress().getCity());
-                    }
-                } catch (NumberFormatException ignored) {}
+                    return cb.and(
+                            predicates.toArray(
+                                    new Predicate[0]
+                            )
+                    );
+                };
 
-                addressDTO = new AddressDTO();
-                addressDTO.setAddressId(user.getAddress().getAddressId());
-                addressDTO.setAddressLine1(user.getAddress().getAddressLine1());
-                addressDTO.setAddressLine2(user.getAddress().getAddressLine2());
-                addressDTO.setZipCode(user.getAddress().getZipCode());
-                addressDTO.setCountryCode(countryName);
-                addressDTO.setStateCode(stateName);
-                addressDTO.setCity(cityName);
-            }
-            dto.setAddress(addressDTO);
-            // ===== Skill DTO =====
-            UserSkillDTO userSkillDTO = null;
-          /*  if (user.getUserSkill() != null && user.getUserSkill().getSkill() != null) {
-                Skill skill = user.getUserSkill().getSkill();
-                Skill skillDTO = new Skill();
-                skillDTO.setId(skill.getId());
-                skillDTO.setSkillName(skill.getSkillName());
+        Page<UserDetails> users =
+                userDetailsRepository.findAll(
+                        spec,
+                        pageable
+                );
 
-                userSkillDTO = new UserSkillDTO();
-                userSkillDTO.setId(user.getUserSkill().getId());
-                userSkillDTO.setSkill(skillDTO);
-            }*/
-            dto.setUserSkill(userSkillDTO);
-
-            // ===== Subskills DTO =====
-            List<UserSubskillDTO> subskillDTOs = new ArrayList<>();
-           /* if (user.getUserSubskills() != null) {
-                for (UserSubskill us : user.getUserSubskills()) {
-                    if (us.getSubskill() != null) {
-                        SubSkill subSkillDTO = new SubSkill();
-                        subSkillDTO.setId(us.getSubskill().getId());
-                        subSkillDTO.setName(us.getSubskill().getName());
-
-                        Skill skillDTO = null;
-                        if (us.getSkill() != null) {
-                            skillDTO = new Skill();
-                            skillDTO.setId(us.getSkill().getId());
-                            skillDTO.setSkillName(us.getSkill().getSkillName());
-                        }
-
-                        UserSubskillDTO userSubskillDTO = new UserSubskillDTO();
-                        userSubskillDTO.setId(us.getId());
-                        userSubskillDTO.setSkill(skillDTO);
-                        userSubskillDTO.setSubskill(subSkillDTO);
-
-                        subskillDTOs.add(userSubskillDTO);
-                    }
-                }
-            }*/
-            dto.setUserSubskills(subskillDTOs);
-
-            // ===== Wallet DTO =====
-            WalletDTO walletDTO = null;
-            if (user.getWallet() != null) {
-                walletDTO = new WalletDTO();
-                walletDTO.setWalletId(user.getWallet().getWalletId());
-                walletDTO.setBalance(user.getWallet().getBalance());
-                walletDTO.setUpdatedAt(user.getWallet().getUpdatedAt());
-            }
-            dto.setWallet(walletDTO);
-
-
-
-            // ✅ Add view counts
-            dto.setViewsReceived(viewCountRepository.countByViewed(user));
-            dto.setViewsMade(viewCountRepository.countByViewer(user));
-
-            return dto;
-        });
+        return users.map(this::mapToUserDTO);
     }
 
-    public UserDetailsDTO mapToUserMoreInfoDTO(UserDetails user) {
-        UserDetailsDTO dto = new UserDetailsDTO();
+    private UserDetailsDTO mapToUserDTO(
+            UserDetails user) {
 
-        // ===== Basic Info =====
-        dto.setId(user.getId());
-        dto.setUserId(user.getUserId());
+        UserDetailsDTO dto =
+                modelMapper.map(
+                        user,
+                        UserDetailsDTO.class);
 
-        dto.setEmail(user.getEmail());
-        /*dto.setRole(user.getRole() != null
-                        ? user.getRole().getRoleName()
-                        : null
-        );*/
-        dto.setGender(user.getGender());
-        dto.setPhone(user.getPhone());
-        dto.setExperience(user.getExperience());
-        dto.setQualification(user.getQualification());
-        dto.setSubject(user.getSubject());
-        dto.setDescription(user.getDescription());
-        dto.setMode(user.getMode());
-        dto.setBudgetAmount(user.getBudgetAmount());
-        dto.setBudgetType(user.getBudgetType());
-        dto.setCurrency(user.getCurrency());
-       // dto.setActive(user.isActive());
-        dto.setCreatedDate(user.getCreatedDate());
-        dto.setUpdatedDate(user.getUpdatedDate());
-        dto.setProfilePhoto(user.getProfilePhoto());
+        dto.setRoles(
+                user.getUserRoles()
+                        .stream()
+                        .map(userRole ->
+                                userRole.getRole()
+                                        .getRoleCode())
+                        .toList());
 
-        // ===== Address =====
-        if (user.getAddress() != null) {
-            String countryName = user.getAddress().getCountryCode();
-            String stateName = user.getAddress().getStateCode();
-            String cityName = user.getAddress().getCity();
+        dto.setViewsReceived(viewCountRepository.countByViewed(user));
 
-            try {
-                if (user.getAddress().getCountryCode() != null) {
-                    Long countryId = Long.valueOf(user.getAddress().getCountryCode());
-                    countryName = countryRepository.findById(countryId)
-                            .map(Country::getCountryName)
-                            .orElse(user.getAddress().getCountryCode());
-                }
-            } catch (NumberFormatException ignored) {}
-
-            try {
-                if (user.getAddress().getStateCode() != null) {
-                    Long stateId = Long.valueOf(user.getAddress().getStateCode());
-                    stateName = stateRepository.findById(stateId)
-                            .map(State::getStateName)
-                            .orElse(user.getAddress().getStateCode());
-                }
-            } catch (NumberFormatException ignored) {}
-
-            try {
-                if (user.getAddress().getCity() != null) {
-                    Long cityId = Long.valueOf(user.getAddress().getCity());
-                    cityName = cityRepository.findById(cityId)
-                            .map(City::getCityName)
-                            .orElse(user.getAddress().getCity());
-                }
-            } catch (NumberFormatException ignored) {}
-
-            AddressDTO addressDTO = new AddressDTO();
-            addressDTO.setAddressId(user.getAddress().getAddressId());
-            addressDTO.setAddressLine1(user.getAddress().getAddressLine1());
-            addressDTO.setAddressLine2(user.getAddress().getAddressLine2());
-            addressDTO.setZipCode(user.getAddress().getZipCode());
-            addressDTO.setCountryCode(countryName);
-            addressDTO.setStateCode(stateName);
-            addressDTO.setCity(cityName);
-
-            dto.setAddress(addressDTO);
-        }
-
-
-        // ===== Skill =====
-      /*  if (user.getUserSkill() != null && user.getUserSkill().getSkill() != null) {
-            Skill skill = user.getUserSkill().getSkill();
-            Skill skillDTO = new Skill ();
-            skillDTO.setId(skill.getId());
-            skillDTO.setSkillName(skill.getSkillName());
-
-            UserSkillDTO userSkillDTO = new UserSkillDTO();
-            userSkillDTO.setId(user.getUserSkill().getId());
-            userSkillDTO.setSkill(skillDTO);
-
-            dto.setUserSkill(userSkillDTO);
-        }*/
-
-        // ===== Subskills =====
-       /* if (user.getUserSubskills() != null) {
-            List<UserSubskillDTO> subskillDTOs = new ArrayList<>();
-            for (UserSubskill us : user.getUserSubskills()) {
-                if (us.getSubskill() != null) {
-                    SubSkill subSkillDTO = new SubSkill();
-                    subSkillDTO.setId(us.getSubskill().getId());
-                    subSkillDTO.setName(us.getSubskill().getName());
-
-                    Skill skillDTO = null;
-                    if (us.getSkill() != null) {
-                        skillDTO = new Skill();
-                        skillDTO.setId(us.getSkill().getId());
-                        skillDTO.setSkillName(us.getSkill().getSkillName());
-                    }
-
-                    UserSubskillDTO userSubskillDTO = new UserSubskillDTO();
-                    userSubskillDTO.setId(us.getId());
-                    userSubskillDTO.setSkill(skillDTO);
-                    userSubskillDTO.setSubskill(subSkillDTO);
-
-                    subskillDTOs.add(userSubskillDTO);
-                }
-            }
-            dto.setUserSubskills(subskillDTOs);
-        }*/
-
-        // ===== Wallet =====
-        if (user.getWallet() != null) {
-            WalletDTO walletDTO = new WalletDTO();
-            walletDTO.setWalletId(user.getWallet().getWalletId());
-            walletDTO.setBalance(user.getWallet().getBalance());
-            walletDTO.setUpdatedAt(user.getWallet().getUpdatedAt());
-            dto.setWallet(walletDTO);
-        }
+        dto.setViewsMade(viewCountRepository.countByViewer(user));
 
         return dto;
     }
 
+    @Transactional
     public UserDetailsDTO viewUserProfile(String viewerUserId, String targetUserId) {
-        logger.info("Viewer:{} requested profile of:{}", viewerUserId, targetUserId);
+
+        logger.info("Viewer:{} requested profile of:{}", viewerUserId, targetUserId
+        );
+
         UserDetails viewer = userDetailsRepository.findByUserId(viewerUserId);
-        if (viewer == null){
-            logger.warn("Viewer not found for userId:{}",viewerUserId);
+
+        if (viewer == null) {
+
+            logger.warn("Viewer not found for userId:{}", viewerUserId);
+
             throw new UserNotFoundException("Viewer not found");
         }
-        UserDetails target = userDetailsRepository.findByUserId(targetUserId);
-        if (target== null){
-            logger.warn("Target user not found for userId:{}",targetUserId);
-            throw new UserNotFoundException("Target user not found");
 
+        UserDetails target =
+                userDetailsRepository.findByUserId(targetUserId);
+
+        if (target == null) {
+
+            logger.warn(
+                    "Target user not found for userId:{}",
+                    targetUserId
+            );
+
+            throw new UserNotFoundException(
+                    "Target user not found"
+            );
         }
 
-
         Wallet viewerWallet = walletRepository.findByUserDetails_Id(viewer.getId());
+
         if (viewerWallet == null) {
-            logger.warn("Wallet not found for viewer:{}",viewerUserId);
+
+            logger.warn("Wallet not found for viewer:{}", viewerUserId);
+
             throw new WalletNotFoundException("Wallet not found for viewer");
         }
 
-        String viewerCountry = viewer.getAddress() != null ? viewer.getAddress().getCountryCode() : "";
-        String targetCountry = target.getAddress() != null ? target.getAddress().getCountryCode() : "";
+        String viewerCountry =
+                resolveCountryName(
+                        viewer.getAddress() != null
+                                ? viewer.getAddress().getCountryCode()
+                                : null
+                );
 
-        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry.trim());
-        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry.trim());
+        String targetCountry =
+                resolveCountryName(
+                        target.getAddress() != null
+                                ? target.getAddress().getCountryCode()
+                                : null
+                );
 
-        // Deduction logic
+        boolean viewerIsIndian =
+                "India".equalsIgnoreCase(viewerCountry);
+
+        boolean targetIsIndian =
+                "India".equalsIgnoreCase(targetCountry);
+
+
         if (viewerIsIndian && targetIsIndian) {
+
             if (viewerWallet.getBalance() < 10) {
-                logger.warn("Insufficient wallet balance for viewer:{} Current balance:{} Required:10",viewerUserId,viewerWallet.getBalance());
-                throw new InsufficientBalanceException("Need at least ₹10 to view Indian profiles. ");
-                }
-                viewerWallet.setBalance(viewerWallet.getBalance() - 10);
-                 logger.info("₹10 deducted from viewer:{} Remaining balance:{}",viewerUserId, viewerWallet.getBalance());
 
+                throw new InsufficientBalanceException(
+                        "Need at least ₹10 to view Indian profiles."
+                );
+            }
 
+            viewerWallet.setBalance(
+                    viewerWallet.getBalance() - 10
+            );
 
-        } else if (viewerIsIndian && !targetIsIndian) {
+        } else if (viewerIsIndian) {
+
             if (viewerWallet.getBalance() < 20) {
-                logger.warn("Insufficient wallet balance for viewer:{} Current balance:{} Required:20",viewerUserId,viewerWallet.getBalance());
-                throw new InsufficientBalanceException("Need at least ₹20 to view foreigner profiles.");
-            }
-            viewerWallet.setBalance(viewerWallet.getBalance() - 20);
 
-        } else if (!viewerIsIndian && targetIsIndian) {
-            if (viewerWallet.getBalance() < 1){
-                logger.warn("Insufficient wallet balance for viewer:{} Current balance:{} Required:$1", viewerUserId, viewerWallet.getBalance());
-                throw new InsufficientBalanceException("Need at least $1 to view Indian profiles.");
+                throw new InsufficientBalanceException(
+                        "Need at least ₹20 to view foreign profiles."
+                );
             }
-            viewerWallet.setBalance(viewerWallet.getBalance() - 1);
-            logger.info("$1 deducted from viewer:{} Remaining balance:{}", viewerUserId, viewerWallet.getBalance());
+
+            viewerWallet.setBalance(
+                    viewerWallet.getBalance() - 20
+            );
+
+        } else if (targetIsIndian) {
+
+            if (viewerWallet.getBalance() < 1) {
+
+                throw new InsufficientBalanceException(
+                        "Need at least $1 to view Indian profiles."
+                );
+            }
+
+            viewerWallet.setBalance(
+                    viewerWallet.getBalance() - 1
+            );
+
         } else {
+
             if (viewerWallet.getBalance() < 20) {
-                logger.warn("Insufficient wallet balance for viewer:{} Current balance:{} Required:$20", viewerUserId, viewerWallet.getBalance());
-                throw new InsufficientBalanceException("Need at least $20 to view foreigner profiles.");
+
+                throw new InsufficientBalanceException(
+                        "Need at least $20 to view foreign profiles."
+                );
             }
-            viewerWallet.setBalance(viewerWallet.getBalance() - 20);
-            logger.info("$20 deducted from viewer:{} Remaining balance:{}", viewerUserId, viewerWallet.getBalance());
+
+            viewerWallet.setBalance(
+                    viewerWallet.getBalance() - 20
+            );
         }
 
         walletRepository.save(viewerWallet);
-        logger.info("Wallet deducted successfully.Remaining balance:{} for viewer:{}",viewerWallet.getBalance(),viewerUserId);
 
-        if (viewerWallet.getBalance() <= 50
-                && viewerWallet.getBalance() > 0) {
+        logger.info(
+                "Wallet deducted successfully. Remaining balance:{} for viewer:{}",
+                viewerWallet.getBalance(),
+                viewerUserId
+        );
+
+
+        if (viewerWallet.getBalance() > 0
+                && viewerWallet.getBalance() <= 50) {
 
             UserNotification notification =
                     new UserNotification();
@@ -630,7 +757,7 @@ public class UserService {
             notification.setFlag("N");
 
             notification.setMessage(
-                    "⚠️ Your wallet balance is low. Remaining balance: ₹"
+                    "⚠️ Your wallet balance is low. Remaining balance: "
                             + viewerWallet.getBalance()
                             + ". Please recharge soon."
             );
@@ -638,75 +765,192 @@ public class UserService {
             userNotificationRepository.save(notification);
         }
 
+        ViewCount viewCount = new ViewCount();
 
+        viewCount.setViewer(viewer);
 
+        viewCount.setViewed(target);
 
+        viewCount.setViewedAt(LocalDateTime.now()
+        );
 
-        // ✅ Insert view record
-        ViewCount vc = new ViewCount();
-        vc.setViewer(viewer);
-        vc.setViewed(target);
-        vc.setViewedAt(LocalDateTime.now());
-        viewCountRepository.save(vc);
-        logger.info("Profile view recorded. Viewer:{} Target:{}", viewerUserId,targetUserId);
+        viewCountRepository.save(viewCount);
 
-        // ✅ Return DTO with counts
-        UserDetailsDTO dto = mapToUserMoreInfoDTO(target);
-        dto.setViewsReceived(viewCountRepository.countByViewed(target));
-        dto.setViewsMade(viewCountRepository.countByViewer(viewer));
+        logger.info(
+                "Profile view recorded. Viewer:{} Target:{}",
+                viewerUserId,
+                targetUserId
+        );
 
-        return dto;
+        return mapToUserDTO(target);
+    }
+
+    private String resolveCountryName(
+            String countryCode) {
+
+        if (countryCode == null) {
+            return "";
+        }
+
+        try {
+
+            Long countryId = Long.valueOf(countryCode);
+
+            return countryRepository.findById(countryId).map(Country::getCountryName).orElse("");
+
+        } catch (Exception e) {
+
+            return countryCode;
+        }
     }
 
     public long getViewsMade(String viewerUserId) {
-        logger.info("Fetching views made count for viewer:{}",viewerUserId);
+        logger.info("Fetching views made count for viewer:{}", viewerUserId);
         UserDetails viewer = userDetailsRepository.findByUserId(viewerUserId);
         if (viewer == null) {
-            logger.warn("Viewer not found for userId:{}",viewerUserId);
+            logger.warn("Viewer not found for userId:{}", viewerUserId);
             throw new UserNotFoundException("Viewer not found");
         }
-        long count=viewCountRepository.countByViewer(viewer);
-        logger.info("Views made count:{} for viewer:{}",count,viewerUserId);
+        long count = viewCountRepository.countByViewer(viewer);
+        logger.info("Views made count:{} for viewer:{}", count, viewerUserId);
         return count;
     }
 
-   /* private void generateNotifications(UserDetails newUser) {
-        logger.info("Generating notifications for userId:{}",newUser.getUserId());
+    private void generateNotifications(UserDetails newUser) {
 
-        if (newUser.getUserSkill() == null ||
-                newUser.getUserSkill().getSkill() == null) {
+        logger.info(
+                "Generating notifications for userId:{}",
+                newUser.getUserId()
+        );
+
+        if (newUser.getUserRoles() == null || newUser.getUserRoles().isEmpty()) {
+
+            logger.info(
+                    "No roles found for userId:{}",
+                    newUser.getUserId()
+            );
             return;
         }
-        Long skillId = newUser.getUserSkill().getSkill().getId();
-        List<UserSkill> userSkills = userSkillRepository.findBySkill_Id(skillId);
-        for (UserSkill us : userSkills) {
-            UserDetails matchedUser = us.getUserDetails();
-            // Skip same user
-            if (matchedUser.getId().equals(newUser.getId())) {
-                continue;
-            }
-            // Skip same role
-            if (matchedUser.getRole() != null &&
-                    newUser.getRole() != null &&
-                    matchedUser.getRole()
-                            .getRoleName()
-                            .equalsIgnoreCase(
-                                    newUser.getRole().getRoleName())) {
 
+        List<String> newUserRoles = newUser.getUserRoles()
+                        .stream()
+                        .map(userRole ->
+                                userRole.getRole().getRoleName())
+                        .toList();
+
+        List<UserDetails> allUsers = userDetailsRepository.findAll();
+
+        for (UserDetails existingUser : allUsers) {
+
+            if (existingUser.getId().equals(newUser.getId())) {
                 continue;
             }
-            UserNotification notification = new UserNotification();
-            notification.setReceiver(matchedUser);
+
+            if (existingUser.getUserRoles() == null || existingUser.getUserRoles().isEmpty()) {
+                continue;
+            }
+
+            List<String> existingRoles =
+                    existingUser.getUserRoles()
+                            .stream()
+                            .map(userRole ->
+                                    userRole.getRole().getRoleName())
+                            .toList();
+
+            boolean shouldNotify = false;
+
+            /*
+             * Teacher -> Student
+             */
+            if (newUserRoles.contains("TEACHER")
+                    && existingRoles.contains("STUDENT")) {
+
+                shouldNotify = true;
+            }
+
+            /*
+             * Student -> Teacher
+             */
+            if (newUserRoles.contains("STUDENT")
+                    && existingRoles.contains("TEACHER")) {
+
+                shouldNotify = true;
+            }
+
+            /*
+             * Job Seeker -> Recruiter
+             */
+            if (newUserRoles.contains("JOB_SEEKER")
+                    && existingRoles.contains("RECRUITER")) {
+
+                shouldNotify = true;
+            }
+
+            /*
+             * Recruiter -> Job Seeker
+             */
+            if (newUserRoles.contains("RECRUITER")
+                    && existingRoles.contains("JOB_SEEKER")) {
+
+                shouldNotify = true;
+            }
+
+            if (!shouldNotify) {
+                continue;
+            }
+
+            UserNotification notification =
+                    new UserNotification();
+
+            notification.setReceiver(existingUser);
+
             notification.setTargetUser(newUser);
+
             notification.setFlag("N");
+
+            notification.setMessage(
+                    buildNotificationMessage(newUserRoles)
+            );
+
             userNotificationRepository.save(notification);
-            logger.info("Notification generated for receiver:{}", matchedUser.getUserId());
+
+            logger.info(
+                    "Notification generated for receiver:{}",
+                    existingUser.getUserId()
+            );
+        }
+    }
+
+    private String buildNotificationMessage(
+            List<String> roles) {
+
+        if (roles.contains("TEACHER")) {
+            return "A new teacher profile matching your interests has been created.";
         }
 
-    }*/
+        if (roles.contains("STUDENT")) {
+            return "A new student profile matching your expertise has been created.";
+        }
 
-    public List<NotificationDTO> getNotifications(String receiverUserId) {
-        logger.info("Fetching notifications receiver:{}",receiverUserId);
+        if (roles.contains("JOB_SEEKER")) {
+            return "A new job seeker profile has been added.";
+        }
+
+        if (roles.contains("RECRUITER")) {
+            return "A new recruiter profile has been added.";
+
+        }
+
+        return "A new profile has been added.";
+    }
+
+    public List<NotificationDTO> getNotifications(
+            String receiverUserId) {
+
+        logger.info(
+                "Fetching notifications for receiver:{}",
+                receiverUserId
+        );
 
         List<UserNotification> notifications =
                 userNotificationRepository
@@ -714,48 +958,75 @@ public class UserService {
                                 receiverUserId,
                                 "N"
                         );
-        if (notifications.isEmpty()){
-            logger.info("No notifications found for receiver:{}",receiverUserId);
+
+        if (notifications.isEmpty()) {
+
+            logger.info(
+                    "No notifications found for receiver:{}",
+                    receiverUserId
+            );
+
+            return List.of();
         }
 
-        List<NotificationDTO> result = new ArrayList<>();
+        List<NotificationDTO> result =
+                new ArrayList<>();
 
         for (UserNotification notification : notifications) {
-            NotificationDTO dto = new NotificationDTO();
-            if(notification.getTargetUser() !=null){
-                    dto.setTargetUserId(notification.getTargetUser().getUserId());
 
-//                    dto.setRole(notification.getTargetUser().getRole().getRoleName());
-                    dto.setProfilePhoto(notification.getTargetUser().getProfilePhoto());
-                }
-            result.add(dto);
+            NotificationDTO dto =
+                    new NotificationDTO();
+
+            dto.setNotificationId(
+                    notification.getId());
+
+            dto.setMessage(
+                    notification.getMessage());
+
+            dto.setFlag(
+                    notification.getFlag());
+
+            if (notification.getTargetUser() != null) {
+
+                UserDetails targetUser =
+                        notification.getTargetUser();
+
+                dto.setTargetUserId(
+                        targetUser.getUserId());
+
+                dto.setProfilePhoto(
+                        targetUser.getProfilePhoto());
+
+                dto.setRole(
+                        targetUser.getUserRoles()
+                                .stream()
+                                .map(userRole ->
+                                        userRole.getRole()
+                                                .getRoleName())
+                                .toList()
+                );
             }
-        logger.info("Notifications fetched successfully. Count:{} receiver:{}", result.size(), receiverUserId);
+
+            result.add(dto);
+        }
+
+        logger.info(
+                "Notifications fetched successfully. Count:{} receiver:{}",
+                result.size(),
+                receiverUserId
+        );
 
         return result;
     }
+
     public void consumeNotification(Long notificationId) {
         UserNotification notification = userNotificationRepository
-                        .findById(notificationId)
-                        .orElseThrow(() -> {
-                                    logger.warn("Notification not found. notificationId:{}", notificationId);
-                                    return new NotificationNotFoundException("Notification not found");
-                                });
+                .findById(notificationId)
+                .orElseThrow(() -> {
+                    logger.warn("Notification not found. notificationId:{}", notificationId);
+                    return new NotificationNotFoundException("Notification not found");
+                });
         notification.setFlag("Y");
         userNotificationRepository.save(notification);
     }
-
-
-
-
-
-
-
-
-
-
-
 }
-
-
-

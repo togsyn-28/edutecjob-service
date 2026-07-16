@@ -1,20 +1,25 @@
 package com.togsyn.tech.entity;
 
 import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
+
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "wallet")
+@Getter
+@Setter
+@NoArgsConstructor
 public class Wallet {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long walletId;
 
-
-
     @Column(nullable = false)
-    private Integer balance;
+    private Double balance;
 
     @Column(nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
@@ -23,18 +28,4 @@ public class Wallet {
     @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
     private UserDetails userDetails;
 
-    // Getters & Setters
-    public Long getWalletId() { return walletId; }
-    public void setWalletId(Long walletId) { this.walletId = walletId; }
-
-
-
-    public Integer getBalance() { return balance; }
-    public void setBalance(Integer balance) { this.balance = balance; }
-
-    public LocalDateTime getUpdatedAt() { return updatedAt; }
-    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
-
-    public UserDetails getUserDetails() { return userDetails;}
-    public void setUserDetails(UserDetails userDetails) { this.userDetails = userDetails;}
 }

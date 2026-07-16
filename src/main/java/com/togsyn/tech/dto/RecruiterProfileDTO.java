@@ -1,11 +1,13 @@
 package com.togsyn.tech.dto;
 
-import java.util.UUID;
+import lombok.Data;
 
-
+@Data
 public class RecruiterProfileDTO {
 
-    private UUID userId;
+    private Long id;
+
+    private String userId;
 
     private String companyName;
 
@@ -13,35 +15,11 @@ public class RecruiterProfileDTO {
 
     private String website;
 
-    public UUID getUserId() {
-        return userId;
-    }
+    private String industry;
 
-    public void setUserId(UUID userId) {
-        this.userId = userId;
-    }
+    private String companySize;
 
-    public String getCompanyName() {
-        return companyName;
-    }
+    private String aboutCompany;
 
-    public void setCompanyName(String companyName) {
-        this.companyName = companyName;
-    }
-
-    public String getCompanyLogo() {
-        return companyLogo;
-    }
-
-    public void setCompanyLogo(String companyLogo) {
-        this.companyLogo = companyLogo;
-    }
-
-    public String getWebsite() {
-        return website;
-    }
-
-    public void setWebsite(String website) {
-        this.website = website;
-    }
+    private Boolean active;
 }

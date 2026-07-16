@@ -1,56 +1,36 @@
 package com.togsyn.tech.dto;
 
-import java.util.UUID;
+import java.math.BigDecimal;
+import java.util.List;
 
+import lombok.Data;
+
+@Data
 public class TeacherProfileDTO {
 
-    private UUID userId;
+    private Long id;
+
+    private String userId;
 
     private String headline;
 
-    private Integer teachingExperience;
+    private Integer experienceYears;
 
-    private Double budget;
+    private BigDecimal budget;
 
-    private String bio;
+    private String currency;
 
-    public UUID getUserId() {
-        return userId;
-    }
+    private String mode;
 
-    public void setUserId(UUID userId) {
-        this.userId = userId;
-    }
+    private String gender;
 
-    public String getHeadline() {
-        return headline;
-    }
+    private String aboutMe;
 
-    public void setHeadline(String headline) {
-        this.headline = headline;
-    }
+    private Integer profileViews;
 
-    public Integer getTeachingExperience() {
-        return teachingExperience;
-    }
+    private Boolean active;
 
-    public void setTeachingExperience(Integer teachingExperience) {
-        this.teachingExperience = teachingExperience;
-    }
+    private AddressDTO address;
 
-    public Double getBudget() {
-        return budget;
-    }
-
-    public void setBudget(Double budget) {
-        this.budget = budget;
-    }
-
-    public String getBio() {
-        return bio;
-    }
-
-    public void setBio(String bio) {
-        this.bio = bio;
-    }
+    private List<TeacherProfileSkillDTO> skills;
 }

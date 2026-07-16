@@ -1,0 +1,33 @@
+package com.togsyn.tech.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import lombok.Data;
+
+@Data
+public class JobDTO {
+
+    private Long id;
+
+    private Long recruiterProfileId;
+
+    private String companyName;
+
+    private String title;
+
+    private String location;
+
+    private Integer minExperience;
+
+    private Integer maxExperience;
+
+    private BigDecimal minSalary;
+
+    private BigDecimal maxSalary;
+
+    private String description;
+
+    private Boolean active;
+
+    private LocalDateTime createdAt;
+}

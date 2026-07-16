@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 @Service
 public class AuthService {
 
-
     private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
 
     private final KeycloakService keycloakService;
@@ -35,7 +34,5 @@ public class AuthService {
             logger.error("Failed to send reset password email to:{}",email,e);
             throw new RuntimeException("Unable to send reset password email");
         }
-
     }
-
 }

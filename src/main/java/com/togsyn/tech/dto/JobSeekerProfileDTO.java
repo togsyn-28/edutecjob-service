@@ -1,57 +1,33 @@
 package com.togsyn.tech.dto;
 
-import java.util.UUID;
+import java.math.BigDecimal;
+import lombok.Data;
+import java.util.List;
 
-
+@Data
 public class JobSeekerProfileDTO {
 
-    private UUID userId;
+    private Long id;
+
+    private String userId;
 
     private String currentDesignation;
 
-    private Integer experience;
+    private String currentCompany;
 
-    private Double expectedSalary;
+    private Integer experienceYears;
+
+    private BigDecimal expectedSalary;
 
     private String resumeUrl;
 
-    public UUID getUserId() {
-        return userId;
-    }
+    private String aboutMe;
 
-    public void setUserId(UUID userId) {
-        this.userId = userId;
-    }
+    private Integer profileViews;
 
-    public String getCurrentDesignation() {
-        return currentDesignation;
-    }
+    private Boolean active;
 
-    public void setCurrentDesignation(String currentDesignation) {
-        this.currentDesignation = currentDesignation;
-    }
+    private AddressDTO address;
 
-    public Integer getExperience() {
-        return experience;
-    }
-
-    public void setExperience(Integer experience) {
-        this.experience = experience;
-    }
-
-    public Double getExpectedSalary() {
-        return expectedSalary;
-    }
-
-    public void setExpectedSalary(Double expectedSalary) {
-        this.expectedSalary = expectedSalary;
-    }
-
-    public String getResumeUrl() {
-        return resumeUrl;
-    }
-
-    public void setResumeUrl(String resumeUrl) {
-        this.resumeUrl = resumeUrl;
-    }
+    private List<JobSeekerSkillDTO> skills;
 }
