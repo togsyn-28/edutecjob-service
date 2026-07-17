@@ -205,27 +205,17 @@ public class UserService {
 
         user.setAddress(address);
     }
-
     private void saveRoles(UserDetails user, List<String> roles) {
-
-        user.getUserRoles().clear();
-
         if (roles == null || roles.isEmpty()) {
             return;
         }
-
+        user.getUserRoles().clear();
         for (String roleName : roles) {
-
             Role role = roleRepository.findByRoleCode(roleName).orElseThrow(() -> new RuntimeException(roleName + " role not found"));
-
             UserRole userRole = new UserRole();
-
             userRole.setUserDetails(user);
-
             userRole.setRole(role);
-
             user.getUserRoles().add(userRole);
-
             updateKeycloakRole(user.getEmail(), roleName);
         }
     }
