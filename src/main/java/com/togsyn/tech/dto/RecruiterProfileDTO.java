@@ -21,5 +21,7 @@ public class RecruiterProfileDTO {
 
     private String aboutCompany;
 
+    private String headLine;
+
     private Boolean active;
 }

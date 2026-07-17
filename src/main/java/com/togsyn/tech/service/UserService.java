@@ -97,6 +97,9 @@ public class UserService {
     @Autowired
     private CountryRepository countryRepository;
 
+    @Autowired
+    private StudentProfileInterest studentProfileInterestRepository;
+
 
 
 
@@ -115,7 +118,7 @@ public class UserService {
 
         saveAddress(user, dto.getAddress());
 
-        saveRoles(user, dto.getRoles());
+//        saveRoles(user, dto.getRoles());
 
         saveTeacherProfile(user, dto.getTeacherProfile());
 
@@ -153,6 +156,8 @@ public class UserService {
         profile.setCompanySize(dto.getCompanySize());
 
         profile.setAboutCompany(dto.getAboutCompany());
+        profile.setHeadLine(dto.getHeadLine());
+
 
         recruiterProfileRepository.save(profile);
     }
@@ -244,6 +249,8 @@ public class UserService {
 
         profile.setAboutMe(dto.getAboutMe());
 
+        profile.setLanguagesKnown(dto.getLanguagesKnown());
+
         profile.setActive(true);
 
         teacherProfileRepository.save(profile);
@@ -301,8 +308,13 @@ public class UserService {
 
         profile.setGender(dto.getGender());
 
+        profile.setHeadLine(dto.getHeadLine());
+
+
         studentProfileRepository.save(profile);
     }
+
+
 
     private void saveJobSeekerProfile(UserDetails user, JobSeekerProfileDTO dto) {
 
@@ -321,6 +333,14 @@ public class UserService {
         profile.setExperienceYears(dto.getExperienceYears());
 
         profile.setExpectedSalary(dto.getExpectedSalary());
+
+        profile.setCurrentSalary(dto.getCurrentSalary());
+
+        profile.setPreferredLocation(dto.getPreferredLocation());
+
+        profile.setNoticePeriod(dto.getNoticePeriod());
+
+        profile.setPreferredJobType(dto.getPreferredJobType());
 
         profile.setResumeUrl(dto.getResumeUrl());
 

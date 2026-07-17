@@ -32,5 +32,7 @@ public class TeacherProfileDTO {
 
     private AddressDTO address;
 
+    private String languagesKnown;
+
     private List<TeacherProfileSkillDTO> skills;
 }

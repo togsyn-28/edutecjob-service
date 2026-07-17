@@ -27,7 +27,15 @@ public class JobSeekerProfile {
 
     private Integer experienceYears;
 
+    private BigDecimal currentSalary;
+
     private BigDecimal expectedSalary;
+
+    private String preferredLocation;
+
+    private String noticePeriod;
+
+    private String preferredJobType;
 
     private String resumeUrl;
 

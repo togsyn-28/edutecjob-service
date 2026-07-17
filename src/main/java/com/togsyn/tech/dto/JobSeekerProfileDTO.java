@@ -18,6 +18,13 @@ public class JobSeekerProfileDTO {
     private Integer experienceYears;
 
     private BigDecimal expectedSalary;
+    private BigDecimal currentSalary;
+
+    private String preferredLocation;
+
+    private String noticePeriod;
+
+    private String preferredJobType;
 
     private String resumeUrl;
 

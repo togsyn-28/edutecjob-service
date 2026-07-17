@@ -36,5 +36,7 @@ public class TeacherProfile {
 
     private Integer profileViews = 0;
 
+    private String languagesKnown;
+
     private Boolean active = true;
 }
