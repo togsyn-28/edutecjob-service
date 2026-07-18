@@ -14,6 +14,8 @@ public class StudentProfileDTO {
 
     private String qualification;
 
+    private String mode;
+
     private String learningGoal;
 
     private BigDecimal budget;
@@ -27,6 +29,8 @@ public class StudentProfileDTO {
     private Boolean active;
 
     private AddressDTO address;
+
+    private String budgetType;
 
     private String headLine;
 

@@ -98,12 +98,7 @@ public class UserService {
     private CountryRepository countryRepository;
 
     @Autowired
-    private StudentProfileInterest studentProfileInterestRepository;
-
-
-
-
-
+    private StudentProfileInterestRepository studentProfileInterestRepository;
 
 
     // ================= SAVE MORE INFO =================
@@ -243,7 +238,11 @@ public class UserService {
 
         profile.setCurrency(dto.getCurrency());
 
+        profile.setBudgetType(dto.getBudgetType());
+
         profile.setMode(dto.getMode());
+
+        profile.setQualification(dto.getQualification());
 
         profile.setGender(dto.getGender());
 
@@ -300,20 +299,42 @@ public class UserService {
 
         profile.setQualification(dto.getQualification());
 
+        profile.setMode(dto.getMode());
+
         profile.setLearningGoal(dto.getLearningGoal());
 
         profile.setBudget(dto.getBudget());
 
         profile.setCurrency(dto.getCurrency());
 
+        profile.setBudgetType(dto.getBudgetType());
         profile.setGender(dto.getGender());
 
         profile.setHeadLine(dto.getHeadLine());
 
 
         studentProfileRepository.save(profile);
+        saveStudentInterests(profile, dto.getInterests()
+        );
     }
-
+    private void saveStudentInterests(StudentProfile profile, List<StudentProfileInterestDTO> interests) {
+        if (interests == null) {
+            return;
+        }
+        studentProfileInterestRepository.deleteByStudentProfileId(
+                        profile.getId());
+        List<StudentProfileInterest> entities = new ArrayList<>();
+        for (StudentProfileInterestDTO dto : interests) {
+            SubSkill subSkill = subSkillRepository.findById(dto.getSubSkillId())
+                            .orElseThrow(() ->
+                                    new RuntimeException("SubSkill not found"));
+            StudentProfileInterest interest = new StudentProfileInterest();
+            interest.setStudentProfile(profile);
+            interest.setSubSkill(subSkill);
+            entities.add(interest);
+        }
+        studentProfileInterestRepository.saveAll(entities);
+    }
 
 
     private void saveJobSeekerProfile(UserDetails user, JobSeekerProfileDTO dto) {
@@ -413,100 +434,56 @@ public class UserService {
     }
 
     @NullMarked
-    public Page<UserDetailsDTO> getOppositeUsers(
-            String role,
-            Pageable pageable,
-            Map<String, String> filters) {
+    public Page<UserDetailsDTO> getOppositeUsers(String role, Pageable pageable, Map<String, String> filters) {
+        String oppositeRole;
+        if ("role_teacher".equalsIgnoreCase(role)) {
+            oppositeRole = "STUDENT";
+        } else if ("role_student".equalsIgnoreCase(role)) {
+            oppositeRole = "TEACHER";
+        } else {
+            throw new RuntimeException("Unsupported role: " + role);
+        }
+        logger.info("Logged In Role: {}", role);
 
-        String oppositeRole =
-                role.equalsIgnoreCase("student")
-                        ? "TEACHER"
-                        : "STUDENT";
+        logger.info("Searching For: {}", oppositeRole);
 
-        Specification<UserDetails> spec =
-                (root, query, cb) -> {
-
-                    List<Predicate> predicates =
-                            new ArrayList<>();
-
-                    /*
-                     * ROLE FILTER
-                     */
-                    predicates.add(
-                            cb.equal(
-                            cb.lower(
-                                    root.join("userRoles")
+        Specification<UserDetails> spec = (root, query, cb) -> {
+                    List<Predicate> predicates = new ArrayList<>();
+                    /** ROLE FILTER*/
+                    predicates.add(cb.equal(cb.lower(root.join("userRoles")
                                             .join("role")
                                             .get("roleName")
                             ),
                             oppositeRole.toLowerCase()
                     )
                 );
-
-                    /*
-                     * ACTIVE FILTER
-                     */
+            /*
+             * PROFILE COMPLETION FILTER
+             */
+            if ("STUDENT".equalsIgnoreCase(oppositeRole)) {
+                predicates.add(cb.isNotNull(root.get("studentProfile")));
+            }
+            if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
+                predicates.add(cb.isNotNull(root.get("teacherProfile")));
+            }
+                    /** ACTIVE FILTER*/
                     if (filters.containsKey("active")) {
-
-                  predicates.add(
-                                cb.equal(
-                                root.get("active"),
-                                Boolean.parseBoolean(
-                                        filters.get("active"))
-                        )
-                    );
+                        predicates.add(cb.equal(root.get("active"), Boolean.parseBoolean(filters.get("active"))));
                     }
-
-                    /*
-                     * COUNTRY FILTER
-                     */
+                    /* * COUNTRY FILTER*/
                     if (filters.containsKey("country")) {
-
-                        predicates.add(
-                                cb.equal(
-                                        root.join("address")
-                                                .get("countryCode"),
-                                        filters.get("country")
-                                )
-                        );
+                        predicates.add(cb.equal(root.join("address").get("countryCode"), filters.get("country")));
                     }
-
-                    /*
-                     * STATE FILTER
-                     */
+                    /** STATE FILTER*/
                     if (filters.containsKey("state")) {
-
-                        predicates.add(
-                                cb.equal(
-                                        root.join("address")
-                                                .get("stateCode"),
-                                        filters.get("state")
-                                )
-                        );
+                        predicates.add(cb.equal(root.join("address").get("stateCode"), filters.get("state")));
                     }
-
-                    /*
-                     * CITY FILTER
-                     */
+                    /** CITY FILTER*/
                     if (filters.containsKey("city")) {
-
-                        predicates.add(
-                                cb.equal(
-                                        root.join("address")
-                                                .get("city"),
-                                        filters.get("city")
-                                )
-                        );
+                        predicates.add(cb.equal(root.join("address").get("city"), filters.get("city")));
                     }
-
-                    /*
-                     * CREATED DATE FILTER
-                     */
-                    if (filters.containsKey("createdOn")) {
-
-                        String createdOn =
-                                filters.get("createdOn");
-
+                    /** CREATED DATE FILTER*/
+                    if (filters.containsKey("createdOn")) {String createdOn = filters.get("createdOn");
                         LocalDateTime now =
                                 LocalDateTime.now();
 
@@ -611,16 +588,9 @@ public class UserService {
         return users.map(this::mapToUserDTO);
     }
 
-    private UserDetailsDTO mapToUserDTO(
-            UserDetails user) {
-
-        UserDetailsDTO dto =
-                modelMapper.map(
-                        user,
-                        UserDetailsDTO.class);
-
-        dto.setRoles(
-                user.getUserRoles()
+    private UserDetailsDTO mapToUserDTO(UserDetails user) {
+        UserDetailsDTO dto = modelMapper.map(user, UserDetailsDTO.class);
+        dto.setRoles(user.getUserRoles()
                         .stream()
                         .map(userRole ->
                                 userRole.getRole()
@@ -630,7 +600,65 @@ public class UserService {
         dto.setViewsReceived(viewCountRepository.countByViewed(user));
 
         dto.setViewsMade(viewCountRepository.countByViewer(user));
+        if (dto.getTeacherProfile() != null) {
+            List<TeacherProfileSkill> teacherSkills = teacherProfileSkillRepository.
+                    findByTeacherProfile_Id(dto.getTeacherProfile().getId()
+            );
+            List<TeacherProfileSkillDTO> skillDtos = new ArrayList<>();
 
+            for (TeacherProfileSkill skill : teacherSkills) {
+                TeacherProfileSkillDTO skillDto = new TeacherProfileSkillDTO();
+                skillDto.setId(skill.getId());
+                skillDto.setSubSkillId(skill.getSubSkill().getId());
+                skillDto.setSubSkillName(skill.getSubSkill().getName()
+                );
+                skillDto.setSkillName(skill.getSubSkill()
+                                .getSkill()
+                                .getSkillName()
+                );
+
+                skillDto.setYearsOfExperience(skill.getYearsOfExperience());
+
+                skillDto.setPrimarySkill(skill.getPrimarySkill());
+                skillDtos.add(skillDto);
+            }
+            dto.getTeacherProfile().setSkills(skillDtos);
+        }
+        if (dto.getStudentProfile() != null) {
+
+            List<StudentProfileInterest> interests =
+                    studentProfileInterestRepository
+                            .findByStudentProfile_Id(
+                                    dto.getStudentProfile()
+                                            .getId());
+
+            List<StudentProfileInterestDTO>
+                    interestDtos =
+                    new ArrayList<>();
+
+            for (StudentProfileInterest interest
+                    : interests) {
+
+                StudentProfileInterestDTO dtoInterest =
+                        new StudentProfileInterestDTO();
+
+                dtoInterest.setSubSkillId(
+                        interest.getSubSkill().getId());
+
+                dtoInterest.setSubSkillName(
+                        interest.getSubSkill().getName());
+
+                dtoInterest.setSkillName(
+                        interest.getSubSkill()
+                                .getSkill()
+                                .getSkillName());
+
+                interestDtos.add(dtoInterest);
+            }
+
+            dto.getStudentProfile()
+                    .setInterests(interestDtos);
+        }
         return dto;
     }
 

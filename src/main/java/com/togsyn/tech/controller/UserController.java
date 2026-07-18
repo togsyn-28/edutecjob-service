@@ -6,6 +6,8 @@ import com.togsyn.tech.entity.Skill;
 import com.togsyn.tech.service.UserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.util.List;
@@ -116,6 +118,18 @@ public class UserController {
                         Map.of("code", "LAST_6_MONTHS", "name", "Past 6 Months"),
                         Map.of("code", "LAST_1_YEAR", "name", "Past Year"),
                         Map.of("code", "CUSTOM", "name", "Custom Range")
+                )
+        );
+    }
+    @GetMapping("/dashboard")
+    public ResponseEntity<Page<UserDetailsDTO>> getOppositeUsers(
+            @RequestParam String role,
+            @RequestParam Map<String, String> filters,
+            Pageable pageable) {
+        return ResponseEntity.ok(userService.getOppositeUsers(
+                        role,
+                        pageable,
+                        filters
                 )
         );
     }

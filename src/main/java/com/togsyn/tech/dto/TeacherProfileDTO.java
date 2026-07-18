@@ -22,9 +22,13 @@ public class TeacherProfileDTO {
 
     private String mode;
 
+    private String qualification;
+
     private String gender;
 
     private String aboutMe;
+
+    private String budgetType;
 
     private Integer profileViews;
 

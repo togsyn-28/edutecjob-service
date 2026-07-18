@@ -21,6 +21,8 @@ public class StudentProfile {
 
     private String qualification;
 
+    private String mode;
+
     private String learningGoal;
 
     private BigDecimal budget;
@@ -30,6 +32,8 @@ public class StudentProfile {
     private String gender;
 
     private Integer profileViews;
+
+    private String budgetType;
 
     private String headLine;
 

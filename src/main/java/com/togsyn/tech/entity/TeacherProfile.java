@@ -29,6 +29,8 @@ public class TeacherProfile {
 
     private String mode;
 
+    private String qualification;
+
     private String gender;
 
     @Column(length = 2000)
@@ -37,6 +39,8 @@ public class TeacherProfile {
     private Integer profileViews = 0;
 
     private String languagesKnown;
+
+    private String budgetType;
 
     private Boolean active = true;
 }
