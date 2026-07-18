@@ -3,6 +3,7 @@ package com.togsyn.tech.controller;
 import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.dto.NotificationDTO;
 import com.togsyn.tech.entity.Skill;
+import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.service.UserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,6 +62,17 @@ public class UserController {
 
         return ResponseEntity.ok(userService.getAllSkills());
     }
+    /**
+     * GET ALL ROLES
+     */
+    @GetMapping("/roles")
+    public ResponseEntity<List<Role>> getAllRoles() {
+
+        return ResponseEntity.ok(
+                userService.getAllRoles()
+        );
+    }
+
 
     /**
      * VIEW PROFILE

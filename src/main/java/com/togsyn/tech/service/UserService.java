@@ -101,6 +101,7 @@ public class UserService {
     private StudentProfileInterestRepository studentProfileInterestRepository;
 
 
+
     // ================= SAVE MORE INFO =================
 
     @Transactional
@@ -431,6 +432,17 @@ public class UserService {
         List<Skill> skills = skillRepository.findAll();
         logger.info("Total skills fetched:{}", skills.size());
         return skills;
+    }
+    // ================= GET ALL ROLES =================
+    public List<Role> getAllRoles() {
+
+        logger.info("Fetching all roles from repository");
+
+        List<Role> roles = roleRepository.findAll();
+
+        logger.info("Total roles fetched: {}", roles.size());
+
+        return roles;
     }
 
     @NullMarked

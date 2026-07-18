@@ -30,7 +30,8 @@ public class SecurityConfig {
                         ).permitAll()
 
                         .requestMatchers(
-                                "/api/auth/**"
+                                "/api/auth/**",
+                                "/users/roles"
                         ).permitAll()
 
                         .anyRequest().authenticated()
