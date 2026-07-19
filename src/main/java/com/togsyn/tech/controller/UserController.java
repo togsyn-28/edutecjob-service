@@ -2,6 +2,7 @@ package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.dto.NotificationDTO;
+import com.togsyn.tech.dto.UserRoleRequest;
 import com.togsyn.tech.entity.Skill;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.service.UserService;
@@ -73,6 +74,19 @@ public class UserController {
         );
     }
 
+    @PostMapping("/assign-roles")
+    public ResponseEntity<?> assignRoles(
+            @RequestBody UserRoleRequest request) {
+
+        userService.updateUserRoles(
+                request.getUserId(),
+                request.getRoles()
+        );
+
+        return ResponseEntity.ok(
+                "Roles updated successfully"
+        );
+    }
 
     /**
      * VIEW PROFILE

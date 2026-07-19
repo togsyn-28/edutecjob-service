@@ -120,9 +120,7 @@ public class UserService {
 
         saveStudentProfile(user, dto.getStudentProfile());
 
-        saveJobSeekerProfile(user, dto.getJobSeekerProfile());
 
-        saveRecruiterProfile(user, dto.getRecruiterProfile());
 
         userDetailsRepository.save(user);
 
@@ -219,6 +217,25 @@ public class UserService {
             user.getUserRoles().add(userRole);
             updateKeycloakRole(user.getEmail(), roleName);
         }
+    }
+    @Transactional
+    public void updateUserRoles(
+            String userId,
+            List<String> roles) {
+
+        UserDetails user =
+                userDetailsRepository
+                        .findByUserId(userId);
+
+        if (user == null) {
+            throw new RuntimeException(
+                    "User not found"
+            );
+        }
+
+        saveRoles(user, roles);
+
+        userDetailsRepository.save(user);
     }
 
     private void saveTeacherProfile(UserDetails user, TeacherProfileDTO dto) {
