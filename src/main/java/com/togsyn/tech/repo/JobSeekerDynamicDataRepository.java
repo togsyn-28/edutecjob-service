@@ -9,4 +9,6 @@ public interface JobSeekerDynamicDataRepository extends JpaRepository<JobSeekerD
     List<JobSeekerDynamicData> findByUserIdAndSkillId(String userId, Long skillId);
 
     void deleteByUserIdAndSkillId(String userId, Long skillId);
+
+    List<JobSeekerDynamicData> findByUserId(String userId);
 }

@@ -1,11 +1,8 @@
 package com.togsyn.tech.entity;
 
-
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
-
-import java.math.BigDecimal;
 
 @Entity
 @Table(name = "job_seeker_profile")
@@ -21,31 +18,19 @@ public class JobSeekerProfile {
     @JoinColumn(name = "user_details_id")
     private UserDetails userDetails;
 
-    private String currentDesignation;
+    @Column(name = "skill_id")
+    private Long skillId;
 
-    private String currentCompany;
+    private String headLine;
 
-    private Integer experienceYears;
-
-    private BigDecimal currentSalary;
-
-    private BigDecimal expectedSalary;
-
-    private String preferredLocation;
-
-    private String noticePeriod;
-
-    private String preferredJobType;
-
-    private String resumeUrl;
+    private String currentLocation;
 
     @Column(length = 2000)
     private String aboutMe;
 
+    private String resumeUrl;
+
     private Integer profileViews = 0;
 
     private Boolean active = true;
-
-    private String headLine;
-
 }

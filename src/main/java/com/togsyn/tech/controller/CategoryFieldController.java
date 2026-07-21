@@ -34,8 +34,10 @@ public class CategoryFieldController {
     public ResponseEntity<?> saveDynamicData(
             @RequestBody JobSeekerDynamicDataDTO dto) {
 
-        categoryFieldService
-                .saveDynamicData(dto);
+        System.out.println("===== SAVE API HIT =====");
+        System.out.println(dto);
+
+        categoryFieldService.saveDynamicData(dto);
 
         return ResponseEntity.ok(
                 Map.of(
@@ -49,12 +51,26 @@ public class CategoryFieldController {
     public ResponseEntity<?> getDynamicData(
             @PathVariable String userId,
             @PathVariable Long skillId) {
-
         return ResponseEntity.ok(
                 categoryFieldService.getDynamicData(
                         userId,
                         skillId
                 )
+        );
+    }
+    @PostMapping("/test-post")
+    public ResponseEntity<String> testPost() {
+
+        System.out.println("===== TEST POST HIT =====");
+
+        return ResponseEntity.ok("OK");
+    }
+    @GetMapping("/selected-category/{userId}")
+    public ResponseEntity<?> getSelectedCategory(
+            @PathVariable String userId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getSelectedCategory(userId)
         );
     }
 }

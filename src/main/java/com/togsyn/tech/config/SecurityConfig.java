@@ -16,6 +16,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        System.out.println("===== SECURITY CONFIG LOADED =====");
+
 
         http
                 .csrf(csrf -> csrf.disable())
@@ -29,9 +31,14 @@ public class SecurityConfig {
                                 "/**"
                         ).permitAll()
 
+                        .requestMatchers(HttpMethod.POST,
+                                "/category-fields/**"
+                        ).permitAll()
+
                         .requestMatchers(
                                 "/api/auth/**",
-                                "/users/roles"
+                                "/users/roles",
+                                "/category-fields/**"
                         ).permitAll()
 
                         .anyRequest().authenticated()

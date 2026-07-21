@@ -1,5 +1,6 @@
 package com.togsyn.tech.controller;
 
+import com.togsyn.tech.dto.JobSeekerProfileDTO;
 import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.dto.NotificationDTO;
 import com.togsyn.tech.dto.UserRoleRequest;
@@ -159,4 +160,26 @@ public class UserController {
                 )
         );
     }
+    @PostMapping("/job-seeker-profile")
+    public ResponseEntity<?> saveJobSeekerProfile(
+            @RequestBody JobSeekerProfileDTO dto) {
+
+        userService.saveJobSeekerProfile(dto);
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "success", true,
+                        "message", "Profile Saved Successfully"
+                )
+        );
+    }
+    @GetMapping("/job-seeker-profile/{userId}")
+    public ResponseEntity<?> getJobSeekerProfile(
+            @PathVariable String userId) {
+
+        return ResponseEntity.ok(
+                userService.getJobSeekerProfile(userId)
+        );
+    }
+
 }

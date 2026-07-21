@@ -119,7 +119,8 @@ public class UserService {
         saveTeacherProfile(user, dto.getTeacherProfile());
 
         saveStudentProfile(user, dto.getStudentProfile());
-
+        saveJobSeekerProfile(user, dto.getJobSeekerProfile());
+        saveRecruiterProfile(user, dto.getRecruiterProfile());
 
 
         userDetailsRepository.save(user);
@@ -127,6 +128,23 @@ public class UserService {
         logger.info(
                 "Profile saved successfully. userId:{}",
                 user.getUserId());
+    }
+    @Transactional
+    public void saveJobSeekerProfile(
+            JobSeekerProfileDTO dto) {
+
+        UserDetails user =
+                userDetailsRepository.findByUserId(
+                        dto.getUserId()
+                );
+
+        if (user == null) {
+            throw new RuntimeException(
+                    "User not found"
+            );
+        }
+
+        saveJobSeekerProfile(user, dto);
     }
 
     private void saveRecruiterProfile(UserDetails user, RecruiterProfileDTO dto) {
@@ -355,39 +373,67 @@ public class UserService {
     }
 
 
-    private void saveJobSeekerProfile(UserDetails user, JobSeekerProfileDTO dto) {
+    private void saveJobSeekerProfile(
+            UserDetails user,
+            JobSeekerProfileDTO dto) {
 
         if (dto == null) {
             return;
         }
 
-        JobSeekerProfile profile = jobSeekerProfileRepository.findByUserDetails_Id(user.getId()).orElse(new JobSeekerProfile());
+        JobSeekerProfile profile = jobSeekerProfileRepository
+                        .findByUserDetails_Id(user.getId())
+                        .orElse(new JobSeekerProfile());
 
         profile.setUserDetails(user);
 
-        profile.setCurrentDesignation(dto.getCurrentDesignation());
+        profile.setSkillId(dto.getSkillId());
 
-        profile.setCurrentCompany(dto.getCurrentCompany());
+        profile.setHeadLine(dto.getHeadLine());
 
-        profile.setExperienceYears(dto.getExperienceYears());
-
-        profile.setExpectedSalary(dto.getExpectedSalary());
-
-        profile.setCurrentSalary(dto.getCurrentSalary());
-
-        profile.setPreferredLocation(dto.getPreferredLocation());
-
-        profile.setNoticePeriod(dto.getNoticePeriod());
-
-        profile.setPreferredJobType(dto.getPreferredJobType());
-
-        profile.setResumeUrl(dto.getResumeUrl());
+        profile.setCurrentLocation(dto.getCurrentLocation());
 
         profile.setAboutMe(dto.getAboutMe());
 
+        profile.setResumeUrl(dto.getResumeUrl());
+
         jobSeekerProfileRepository.save(profile);
     }
+    public JobSeekerProfileDTO getJobSeekerProfile(
+            String userId) {
 
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository
+                        .findByUserDetails_UserId(userId)
+                        .orElse(null);
+
+        if (profile == null) {
+            return null;
+        }
+
+        JobSeekerProfileDTO dto =
+                new JobSeekerProfileDTO();
+
+        dto.setUserId(userId);
+
+        dto.setSkillId(profile.getSkillId());
+
+        dto.setHeadLine(profile.getHeadLine());
+
+        dto.setCurrentLocation(
+                profile.getCurrentLocation()
+        );
+
+        dto.setAboutMe(
+                profile.getAboutMe()
+        );
+
+        dto.setResumeUrl(
+                profile.getResumeUrl()
+        );
+
+        return dto;
+    }
 
 
     public UserDetailsDTO getUserByUserId(String userId) {

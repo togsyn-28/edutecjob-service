@@ -31,10 +31,17 @@ public class CategoryFieldService {
     @Transactional
     public void saveDynamicData(JobSeekerDynamicDataDTO dto) {
 
+        jobSeekerDynamicDataRepository
+                .deleteByUserIdAndSkillId(
+                        dto.getUserId(),
+                        dto.getSkillId()
+                );
+
         for (Map.Entry<String, Object> entry :
                 dto.getDynamicFields().entrySet()) {
 
-            JobSeekerDynamicData data = new JobSeekerDynamicData();
+            JobSeekerDynamicData data =
+                    new JobSeekerDynamicData();
 
             data.setUserId(dto.getUserId());
 
@@ -42,14 +49,10 @@ public class CategoryFieldService {
 
             data.setFieldKey(entry.getKey());
 
-            data.setFieldValue(String.valueOf(
-                            entry.getValue()
-                    )
+            data.setFieldValue(
+                    String.valueOf(entry.getValue())
             );
-            jobSeekerDynamicDataRepository.deleteByUserIdAndSkillId(
-                            dto.getUserId(),
-                            dto.getSkillId()
-                    );
+
             jobSeekerDynamicDataRepository.save(data);
         }
     }
@@ -77,6 +80,19 @@ public class CategoryFieldService {
         }
 
         return result;
+    }
+
+    public Long getSelectedCategory(String userId) {
+
+        List<JobSeekerDynamicData> data =
+                jobSeekerDynamicDataRepository
+                        .findByUserId(userId);
+
+        if (data.isEmpty()) {
+            return null;
+        }
+
+        return data.get(0).getSkillId();
     }
 
 
