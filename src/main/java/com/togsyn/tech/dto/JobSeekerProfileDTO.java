@@ -1,6 +1,8 @@
 package com.togsyn.tech.dto;
 
 import lombok.Data;
+import java.util.List;
+import java.util.ArrayList;
 
 @Data
 public class JobSeekerProfileDTO {
@@ -9,7 +11,7 @@ public class JobSeekerProfileDTO {
 
     private String userId;
 
-    private Long skillId;
+    private List<JobSeekerSkillDTO> jobSeekerSkill = new ArrayList<>();
 
     private String headLine;
 
@@ -22,4 +24,10 @@ public class JobSeekerProfileDTO {
     private Integer profileViews;
 
     private Boolean active;
+
+    private Integer yearsOfExperience;
+
+    private Long categoryId;
+
+    private String resumeS3Key;
 }

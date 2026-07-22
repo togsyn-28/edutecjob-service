@@ -4,6 +4,9 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.ArrayList;
+import java.util.List;
+
 @Entity
 @Table(name = "job_seeker_profile")
 @Getter
@@ -18,8 +21,12 @@ public class JobSeekerProfile {
     @JoinColumn(name = "user_details_id")
     private UserDetails userDetails;
 
-    @Column(name = "skill_id")
-    private Long skillId;
+    @OneToMany(
+            mappedBy = "jobSeekerProfile",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true
+    )
+    private List<JobSeekerSkill> jobSeekerSkill = new ArrayList<>();
 
     private String headLine;
 
@@ -28,9 +35,14 @@ public class JobSeekerProfile {
     @Column(length = 2000)
     private String aboutMe;
 
-    private String resumeUrl;
+    private String resumeS3Key;
 
     private Integer profileViews = 0;
 
     private Boolean active = true;
+
+    private Integer yearsOfExperience;
+
+    private String resumeUrl;
+
 }
