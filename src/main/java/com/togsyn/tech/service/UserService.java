@@ -100,6 +100,9 @@ public class UserService {
     @Autowired
     private StudentProfileInterestRepository studentProfileInterestRepository;
 
+    @Autowired
+    private QualificationRepository qualificationRepository;
+
 
 
     // ================= SAVE MORE INFO =================
@@ -396,6 +399,18 @@ public class UserService {
         profile.setAboutMe(dto.getAboutMe());
 
         profile.setResumeUrl(dto.getResumeUrl());
+        if (dto.getQualificationId() != null) {
+
+            Qualification qualification = qualificationRepository
+                            .findById(dto.getQualificationId())
+                            .orElseThrow(() -> new RuntimeException("Qualification not found"));
+
+            profile.setQualification(qualification);
+        }
+
+        profile.setSpecialization(dto.getSpecialization());
+
+        profile.setYearOfPassing(dto.getYearOfPassing());
 
         jobSeekerProfileRepository.save(profile);
     }
@@ -411,8 +426,7 @@ public class UserService {
             return null;
         }
 
-        JobSeekerProfileDTO dto =
-                new JobSeekerProfileDTO();
+        JobSeekerProfileDTO dto = new JobSeekerProfileDTO();
 
         dto.setUserId(userId);
 
@@ -420,17 +434,22 @@ public class UserService {
 
         dto.setHeadLine(profile.getHeadLine());
 
-        dto.setCurrentLocation(
-                profile.getCurrentLocation()
-        );
+        dto.setCurrentLocation(profile.getCurrentLocation());
 
-        dto.setAboutMe(
-                profile.getAboutMe()
-        );
+        dto.setAboutMe(profile.getAboutMe());
 
-        dto.setResumeUrl(
-                profile.getResumeUrl()
-        );
+        dto.setResumeUrl(profile.getResumeUrl());
+        if (profile.getQualification() != null) {
+
+            dto.setQualificationId(profile
+                    .getQualification()
+                            .getId()
+            );
+        }
+
+        dto.setSpecialization(profile.getSpecialization());
+
+        dto.setYearOfPassing(profile.getYearOfPassing());
 
         return dto;
     }

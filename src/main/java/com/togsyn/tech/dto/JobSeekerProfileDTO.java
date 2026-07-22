@@ -22,4 +22,10 @@ public class JobSeekerProfileDTO {
     private Integer profileViews;
 
     private Boolean active;
+
+    private Integer qualificationId;
+
+    private String specialization;
+
+    private Integer yearOfPassing;
 }

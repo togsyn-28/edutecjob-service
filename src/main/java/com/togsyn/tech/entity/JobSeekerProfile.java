@@ -18,6 +18,10 @@ public class JobSeekerProfile {
     @JoinColumn(name = "user_details_id")
     private UserDetails userDetails;
 
+    @ManyToOne
+    @JoinColumn(name = "qualification_id")
+    private Qualification qualification;
+
     @Column(name = "skill_id")
     private Long skillId;
 
@@ -33,4 +37,9 @@ public class JobSeekerProfile {
     private Integer profileViews = 0;
 
     private Boolean active = true;
+
+
+    private String specialization;
+
+    private Integer yearOfPassing;
 }
