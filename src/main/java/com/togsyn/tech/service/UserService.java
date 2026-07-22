@@ -32,6 +32,8 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.togsyn.tech.service.S3Service;
+
 @Service
 public class UserService {
     private static final Logger logger = LoggerFactory.getLogger(UserService.class);
@@ -101,6 +103,8 @@ public class UserService {
     private StudentProfileInterestRepository studentProfileInterestRepository;
 
     @Autowired
+    private S3Service s3Service;
+    @Autowired
     private QualificationRepository qualificationRepository;
 
 
@@ -132,23 +136,67 @@ public class UserService {
                 "Profile saved successfully. userId:{}",
                 user.getUserId());
     }
+
     @Transactional
-    public void saveJobSeekerProfile(
-            JobSeekerProfileDTO dto) {
+    public void saveJobSeekerProfile(JobSeekerProfileDTO dto) {
 
-        UserDetails user =
-                userDetailsRepository.findByUserId(
-                        dto.getUserId()
-                );
+        UserDetails userDetails = userDetailsRepository
+                .findByUserId(dto.getUserId());
 
-        if (user == null) {
-            throw new RuntimeException(
-                    "User not found"
-            );
+
+        if (userDetails == null) {
+            throw new RuntimeException("User not found");
         }
 
-        saveJobSeekerProfile(user, dto);
+
+        JobSeekerProfile profile;
+
+        if (dto.getId() != null) {
+            profile = jobSeekerProfileRepository
+                    .findById(dto.getId())
+                    .orElseThrow(() ->
+                            new RuntimeException("Profile not found"));
+        } else {
+            profile = new JobSeekerProfile();
+        }
+
+        profile.setUserDetails(userDetails);
+        profile.setHeadLine(dto.getHeadLine());
+        profile.setCurrentLocation(dto.getCurrentLocation());
+        profile.setAboutMe(dto.getAboutMe());
+        profile.setYearsOfExperience(dto.getYearsOfExperience());
+        profile.setResumeS3Key(dto.getResumeS3Key());
+
+        String resumeUrl =
+                s3Service.generatePublicLink(dto.getResumeS3Key());
+
+        profile.setResumeUrl(resumeUrl);
+
+        profile.getJobSeekerSkill().clear();
+
+        if (dto.getJobSeekerSkill() != null) {
+
+            for (JobSeekerSkillDTO skillDTO : dto.getJobSeekerSkill()) {
+
+                SubSkill subSkill = subSkillRepository
+                        .findById(skillDTO.getSkillId())
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Skill not found : "
+                                                + skillDTO.getSkillId()));
+
+                JobSeekerSkill skill = new JobSeekerSkill();
+
+                skill.setJobSeekerProfile(profile);
+                skill.setSubSkill(subSkill);
+
+                profile.getJobSeekerSkill().add(skill);
+            }
+        }
+
+        jobSeekerProfileRepository.save(profile);
     }
+
 
     private void saveRecruiterProfile(UserDetails user, RecruiterProfileDTO dto) {
 
@@ -225,6 +273,7 @@ public class UserService {
 
         user.setAddress(address);
     }
+
     private void saveRoles(UserDetails user, List<String> roles) {
         if (roles == null || roles.isEmpty()) {
             return;
@@ -239,6 +288,7 @@ public class UserService {
             updateKeycloakRole(user.getEmail(), roleName);
         }
     }
+
     @Transactional
     public void updateUserRoles(
             String userId,
@@ -356,17 +406,18 @@ public class UserService {
         saveStudentInterests(profile, dto.getInterests()
         );
     }
+
     private void saveStudentInterests(StudentProfile profile, List<StudentProfileInterestDTO> interests) {
         if (interests == null) {
             return;
         }
         studentProfileInterestRepository.deleteByStudentProfileId(
-                        profile.getId());
+                profile.getId());
         List<StudentProfileInterest> entities = new ArrayList<>();
         for (StudentProfileInterestDTO dto : interests) {
             SubSkill subSkill = subSkillRepository.findById(dto.getSubSkillId())
-                            .orElseThrow(() ->
-                                    new RuntimeException("SubSkill not found"));
+                    .orElseThrow(() ->
+                            new RuntimeException("SubSkill not found"));
             StudentProfileInterest interest = new StudentProfileInterest();
             interest.setStudentProfile(profile);
             interest.setSubSkill(subSkill);
@@ -374,7 +425,6 @@ public class UserService {
         }
         studentProfileInterestRepository.saveAll(entities);
     }
-
 
     private void saveJobSeekerProfile(
             UserDetails user,
@@ -385,42 +435,51 @@ public class UserService {
         }
 
         JobSeekerProfile profile = jobSeekerProfileRepository
-                        .findByUserDetails_Id(user.getId())
-                        .orElse(new JobSeekerProfile());
+                .findByUserDetails_Id(user.getId())
+                .orElse(new JobSeekerProfile());
 
         profile.setUserDetails(user);
-
-        profile.setSkillId(dto.getSkillId());
-
         profile.setHeadLine(dto.getHeadLine());
-
         profile.setCurrentLocation(dto.getCurrentLocation());
-
         profile.setAboutMe(dto.getAboutMe());
-
         profile.setResumeUrl(dto.getResumeUrl());
-        if (dto.getQualificationId() != null) {
+        profile.setYearsOfExperience(dto.getYearsOfExperience());
 
-            Qualification qualification = qualificationRepository
-                            .findById(dto.getQualificationId())
-                            .orElseThrow(() -> new RuntimeException("Qualification not found"));
+        // Remove existing skills
+        profile.getJobSeekerSkill().clear();
 
-            profile.setQualification(qualification);
+        if (dto.getJobSeekerSkill() != null
+                && !dto.getJobSeekerSkill().isEmpty()) {
+
+            for (JobSeekerSkillDTO skillDto : dto.getJobSeekerSkill()) {
+
+                if (skillDto.getSkillId() == null) {
+                    continue;
+                }
+
+                SubSkill subSkill = subSkillRepository
+                        .findById(skillDto.getSkillId())
+                        .orElseThrow(() -> new RuntimeException(
+                                "Skill not found: "
+                                        + skillDto.getSkillId()));
+
+                JobSeekerSkill skill = new JobSeekerSkill();
+                skill.setJobSeekerProfile(profile);
+                skill.setSubSkill(subSkill);
+
+                profile.getJobSeekerSkill().add(skill);
+            }
         }
-
-        profile.setSpecialization(dto.getSpecialization());
-
-        profile.setYearOfPassing(dto.getYearOfPassing());
 
         jobSeekerProfileRepository.save(profile);
     }
-    public JobSeekerProfileDTO getJobSeekerProfile(
-            String userId) {
 
-        JobSeekerProfile profile =
-                jobSeekerProfileRepository
-                        .findByUserDetails_UserId(userId)
-                        .orElse(null);
+
+    public JobSeekerProfileDTO getJobSeekerProfile(String userId) {
+
+        JobSeekerProfile profile = jobSeekerProfileRepository
+                .findByUserDetailsUserId(userId)
+                .orElse(null);
 
         if (profile == null) {
             return null;
@@ -428,12 +487,23 @@ public class UserService {
 
         JobSeekerProfileDTO dto = new JobSeekerProfileDTO();
 
+        dto.setId(profile.getId());
         dto.setUserId(userId);
-
-        dto.setSkillId(profile.getSkillId());
-
         dto.setHeadLine(profile.getHeadLine());
+        dto.setCurrentLocation(profile.getCurrentLocation());
+        dto.setAboutMe(profile.getAboutMe());
+        dto.setResumeUrl(profile.getResumeUrl());
+        dto.setResumeS3Key(profile.getResumeS3Key());
+        dto.setProfileViews(profile.getProfileViews());
+        dto.setActive(profile.getActive());
+        dto.setYearsOfExperience(profile.getYearsOfExperience());
 
+        List<JobSeekerSkillDTO> skillDtos = profile.getJobSeekerSkill()
+                .stream()
+                .map(skill -> {
+                    JobSeekerSkillDTO skillDto = new JobSeekerSkillDTO();
+
+                    skillDto.setId(skill.getId());
         dto.setCurrentLocation(profile.getCurrentLocation());
 
         dto.setAboutMe(profile.getAboutMe());
@@ -447,13 +517,24 @@ public class UserService {
             );
         }
 
+                    if (skill.getSubSkill() != null) {
+                        skillDto.setSkillId(
+                                skill.getSubSkill().getId());
         dto.setSpecialization(profile.getSpecialization());
 
+                        skillDto.setSkillName(
+                                skill.getSubSkill().getName());
+                    }
+
+                    return skillDto;
+                })
+                .toList();
+
+        dto.setJobSeekerSkill(skillDtos);
         dto.setYearOfPassing(profile.getYearOfPassing());
 
         return dto;
     }
-
 
     public UserDetailsDTO getUserByUserId(String userId) {
 
@@ -473,8 +554,6 @@ public class UserService {
 
         return mapToUserDTO(user);
     }
-
-
 
 
     private void updateKeycloakRole(String email, String roleName) {
@@ -515,6 +594,7 @@ public class UserService {
         logger.info("Total skills fetched:{}", skills.size());
         return skills;
     }
+
     // ================= GET ALL ROLES =================
     public List<Role> getAllRoles() {
 
@@ -542,15 +622,15 @@ public class UserService {
         logger.info("Searching For: {}", oppositeRole);
 
         Specification<UserDetails> spec = (root, query, cb) -> {
-                    List<Predicate> predicates = new ArrayList<>();
-                    /** ROLE FILTER*/
-                    predicates.add(cb.equal(cb.lower(root.join("userRoles")
-                                            .join("role")
-                                            .get("roleName")
+            List<Predicate> predicates = new ArrayList<>();
+            /** ROLE FILTER*/
+            predicates.add(cb.equal(cb.lower(root.join("userRoles")
+                                    .join("role")
+                                    .get("roleName")
                             ),
                             oppositeRole.toLowerCase()
                     )
-                );
+            );
             /*
              * PROFILE COMPLETION FILTER
              */
@@ -560,118 +640,119 @@ public class UserService {
             if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
                 predicates.add(cb.isNotNull(root.get("teacherProfile")));
             }
-                    /** ACTIVE FILTER*/
-                    if (filters.containsKey("active")) {
-                        predicates.add(cb.equal(root.get("active"), Boolean.parseBoolean(filters.get("active"))));
-                    }
-                    /* * COUNTRY FILTER*/
-                    if (filters.containsKey("country")) {
-                        predicates.add(cb.equal(root.join("address").get("countryCode"), filters.get("country")));
-                    }
-                    /** STATE FILTER*/
-                    if (filters.containsKey("state")) {
-                        predicates.add(cb.equal(root.join("address").get("stateCode"), filters.get("state")));
-                    }
-                    /** CITY FILTER*/
-                    if (filters.containsKey("city")) {
-                        predicates.add(cb.equal(root.join("address").get("city"), filters.get("city")));
-                    }
-                    /** CREATED DATE FILTER*/
-                    if (filters.containsKey("createdOn")) {String createdOn = filters.get("createdOn");
-                        LocalDateTime now =
-                                LocalDateTime.now();
+            /** ACTIVE FILTER*/
+            if (filters.containsKey("active")) {
+                predicates.add(cb.equal(root.get("active"), Boolean.parseBoolean(filters.get("active"))));
+            }
+            /* * COUNTRY FILTER*/
+            if (filters.containsKey("country")) {
+                predicates.add(cb.equal(root.join("address").get("countryCode"), filters.get("country")));
+            }
+            /** STATE FILTER*/
+            if (filters.containsKey("state")) {
+                predicates.add(cb.equal(root.join("address").get("stateCode"), filters.get("state")));
+            }
+            /** CITY FILTER*/
+            if (filters.containsKey("city")) {
+                predicates.add(cb.equal(root.join("address").get("city"), filters.get("city")));
+            }
+            /** CREATED DATE FILTER*/
+            if (filters.containsKey("createdOn")) {
+                String createdOn = filters.get("createdOn");
+                LocalDateTime now =
+                        LocalDateTime.now();
 
-                        switch (createdOn) {
+                switch (createdOn) {
 
-                            case "TODAY" -> predicates.add(
-                                    cb.greaterThanOrEqualTo(
-                                            root.get("createdDate"),
-                                            now.toLocalDate()
-                                                    .atStartOfDay()
-                                    )
-                            );
-
-                            case "YESTERDAY" -> predicates.add(
-                                    cb.between(
-                                            root.get("createdDate"),
-                                            now.minusDays(1)
-                                                    .toLocalDate()
-                                                    .atStartOfDay(),
-                                            now.toLocalDate()
-                                                    .atStartOfDay()
-                                    )
-                            );
-
-                            case "LAST_7_DAYS" -> predicates.add(
-                                    cb.greaterThanOrEqualTo(
-                                            root.get("createdDate"),
-                                            now.minusDays(7)
-                                    )
-                            );
-
-                            case "LAST_30_DAYS" -> predicates.add(
-                                    cb.greaterThanOrEqualTo(
-                                            root.get("createdDate"),
-                                            now.minusDays(30)
-                                    )
-                            );
-
-                            case "LAST_3_MONTHS" -> predicates.add(
-                                    cb.greaterThanOrEqualTo(
-                                            root.get("createdDate"),
-                                            now.minusMonths(3)
-                                    )
-                            );
-
-                            case "LAST_6_MONTHS" -> predicates.add(
-                                    cb.greaterThanOrEqualTo(
-                                            root.get("createdDate"),
-                                            now.minusMonths(6)
-                                    )
-                            );
-
-                            case "LAST_1_YEAR" -> predicates.add(
-                                    cb.greaterThanOrEqualTo(
-                                            root.get("createdDate"),
-                                            now.minusYears(1)
-                                    )
-                            );
-
-                            case "CUSTOM" -> {
-
-                                if (filters.containsKey("startDate")
-                                        && filters.containsKey("endDate")) {
-
-                                    LocalDateTime start =
-                                            LocalDate.parse(
-                                                    filters.get("startDate")
-                                            ).atStartOfDay();
-
-                                    LocalDateTime end =
-                                            LocalDate.parse(
-                                                    filters.get("endDate")
-                                            ).atTime(LocalTime.MAX);
-
-                                    predicates.add(
-                                            cb.between(
-                                                    root.get("createdDate"),
-                                                    start,
-                                                    end
-                                            )
-                                    );
-                                }
-                            }
-                        }
-                    }
-
-                    query.distinct(true);
-
-                    return cb.and(
-                            predicates.toArray(
-                                    new Predicate[0]
+                    case "TODAY" -> predicates.add(
+                            cb.greaterThanOrEqualTo(
+                                    root.get("createdDate"),
+                                    now.toLocalDate()
+                                            .atStartOfDay()
                             )
                     );
-                };
+
+                    case "YESTERDAY" -> predicates.add(
+                            cb.between(
+                                    root.get("createdDate"),
+                                    now.minusDays(1)
+                                            .toLocalDate()
+                                            .atStartOfDay(),
+                                    now.toLocalDate()
+                                            .atStartOfDay()
+                            )
+                    );
+
+                    case "LAST_7_DAYS" -> predicates.add(
+                            cb.greaterThanOrEqualTo(
+                                    root.get("createdDate"),
+                                    now.minusDays(7)
+                            )
+                    );
+
+                    case "LAST_30_DAYS" -> predicates.add(
+                            cb.greaterThanOrEqualTo(
+                                    root.get("createdDate"),
+                                    now.minusDays(30)
+                            )
+                    );
+
+                    case "LAST_3_MONTHS" -> predicates.add(
+                            cb.greaterThanOrEqualTo(
+                                    root.get("createdDate"),
+                                    now.minusMonths(3)
+                            )
+                    );
+
+                    case "LAST_6_MONTHS" -> predicates.add(
+                            cb.greaterThanOrEqualTo(
+                                    root.get("createdDate"),
+                                    now.minusMonths(6)
+                            )
+                    );
+
+                    case "LAST_1_YEAR" -> predicates.add(
+                            cb.greaterThanOrEqualTo(
+                                    root.get("createdDate"),
+                                    now.minusYears(1)
+                            )
+                    );
+
+                    case "CUSTOM" -> {
+
+                        if (filters.containsKey("startDate")
+                                && filters.containsKey("endDate")) {
+
+                            LocalDateTime start =
+                                    LocalDate.parse(
+                                            filters.get("startDate")
+                                    ).atStartOfDay();
+
+                            LocalDateTime end =
+                                    LocalDate.parse(
+                                            filters.get("endDate")
+                                    ).atTime(LocalTime.MAX);
+
+                            predicates.add(
+                                    cb.between(
+                                            root.get("createdDate"),
+                                            start,
+                                            end
+                                    )
+                            );
+                        }
+                    }
+                }
+            }
+
+            query.distinct(true);
+
+            return cb.and(
+                    predicates.toArray(
+                            new Predicate[0]
+                    )
+            );
+        };
 
         Page<UserDetails> users =
                 userDetailsRepository.findAll(
@@ -685,11 +766,11 @@ public class UserService {
     private UserDetailsDTO mapToUserDTO(UserDetails user) {
         UserDetailsDTO dto = modelMapper.map(user, UserDetailsDTO.class);
         dto.setRoles(user.getUserRoles()
-                        .stream()
-                        .map(userRole ->
-                                userRole.getRole()
-                                        .getRoleCode())
-                        .toList());
+                .stream()
+                .map(userRole ->
+                        userRole.getRole()
+                                .getRoleCode())
+                .toList());
 
         dto.setViewsReceived(viewCountRepository.countByViewed(user));
 
@@ -697,7 +778,7 @@ public class UserService {
         if (dto.getTeacherProfile() != null) {
             List<TeacherProfileSkill> teacherSkills = teacherProfileSkillRepository.
                     findByTeacherProfile_Id(dto.getTeacherProfile().getId()
-            );
+                    );
             List<TeacherProfileSkillDTO> skillDtos = new ArrayList<>();
 
             for (TeacherProfileSkill skill : teacherSkills) {
@@ -707,8 +788,8 @@ public class UserService {
                 skillDto.setSubSkillName(skill.getSubSkill().getName()
                 );
                 skillDto.setSkillName(skill.getSubSkill()
-                                .getSkill()
-                                .getSkillName()
+                        .getSkill()
+                        .getSkillName()
                 );
 
                 skillDto.setYearsOfExperience(skill.getYearsOfExperience());
@@ -965,10 +1046,10 @@ public class UserService {
         }
 
         List<String> newUserRoles = newUser.getUserRoles()
-                        .stream()
-                        .map(userRole ->
-                                userRole.getRole().getRoleName())
-                        .toList();
+                .stream()
+                .map(userRole ->
+                        userRole.getRole().getRoleName())
+                .toList();
 
         List<UserDetails> allUsers = userDetailsRepository.findAll();
 

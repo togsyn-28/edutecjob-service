@@ -7,13 +7,8 @@ public class JobSeekerSkillDTO {
 
     private Long id;
 
-    private Long subSkillId;
-
-    private String subSkillName;
+    private Long skillId;
 
     private String skillName;
 
-    private Integer yearsOfExperience;
-
-    private Boolean primarySkill;
 }

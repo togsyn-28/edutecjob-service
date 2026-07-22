@@ -1,18 +1,27 @@
 package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.JobSeekerProfileDTO;
-import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.dto.NotificationDTO;
+import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.dto.UserRoleRequest;
-import com.togsyn.tech.entity.Skill;
+import com.togsyn.tech.entity.JobSeekerProfile;
 import com.togsyn.tech.entity.Role;
+import com.togsyn.tech.entity.Skill;
+import com.togsyn.tech.repo.JobSeekerProfileRepository;
+import com.togsyn.tech.service.S3Service;
 import com.togsyn.tech.service.UserService;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -21,21 +30,28 @@ import java.util.Map;
 public class UserController {
 
     private final UserService userService;
-
-    public UserController(UserService userService) {
-        this.userService = userService;
-    }
-
+    private final S3Service s3Service;
+    private final JobSeekerProfileRepository jobSeekerProfileRepository;
 
     private static final Logger logger =
             LoggerFactory.getLogger(UserController.class);
 
+    public UserController(
+            UserService userService,
+            S3Service s3Service,
+            JobSeekerProfileRepository jobSeekerProfileRepository) {
+
+        this.userService = userService;
+        this.s3Service = s3Service;
+        this.jobSeekerProfileRepository = jobSeekerProfileRepository;
+    }
+
     /**
      * SAVE USER PROFILE
      */
-
     @PostMapping("/more-info")
-    public ResponseEntity<Map<String, Object>> saveUserProfile(@RequestBody UserDetailsDTO dto) {
+    public ResponseEntity<Map<String, Object>> saveUserProfile(
+            @RequestBody UserDetailsDTO dto) {
 
         userService.saveUserProfile(dto);
 
@@ -43,16 +59,19 @@ public class UserController {
                 Map.of(
                         "success", true,
                         "message", "Profile saved successfully"
-                ));
+                )
+        );
     }
 
     /**
      * GET USER PROFILE
      */
     @GetMapping("/{userId}")
-    public ResponseEntity<UserDetailsDTO> getUserByUserId(@PathVariable String userId) {
+    public ResponseEntity<UserDetailsDTO> getUserByUserId(
+            @PathVariable String userId) {
 
-        return ResponseEntity.ok(userService.getUserByUserId(userId)
+        return ResponseEntity.ok(
+                userService.getUserByUserId(userId)
         );
     }
 
@@ -62,8 +81,11 @@ public class UserController {
     @GetMapping("/skills")
     public ResponseEntity<List<Skill>> getAllSkills() {
 
-        return ResponseEntity.ok(userService.getAllSkills());
+        return ResponseEntity.ok(
+                userService.getAllSkills()
+        );
     }
+
     /**
      * GET ALL ROLES
      */
@@ -75,6 +97,9 @@ public class UserController {
         );
     }
 
+    /**
+     * ASSIGN ROLES
+     */
     @PostMapping("/assign-roles")
     public ResponseEntity<?> assignRoles(
             @RequestBody UserRoleRequest request) {
@@ -93,47 +118,68 @@ public class UserController {
      * VIEW PROFILE
      */
     @GetMapping("/{viewerUserId}/view/{targetUserId}")
-    public ResponseEntity<UserDetailsDTO> viewUserProfile(@PathVariable String viewerUserId,
+    public ResponseEntity<UserDetailsDTO> viewUserProfile(
+            @PathVariable String viewerUserId,
             @PathVariable String targetUserId) {
 
-        return ResponseEntity.ok(userService.viewUserProfile(viewerUserId, targetUserId));
+        return ResponseEntity.ok(
+                userService.viewUserProfile(
+                        viewerUserId,
+                        targetUserId
+                )
+        );
     }
 
     /**
      * VIEWS MADE
      */
     @GetMapping("/{viewerUserId}/views-made")
-    public ResponseEntity<Map<String, Long>> getViewsMade( @PathVariable String viewerUserId) {
+    public ResponseEntity<Map<String, Long>> getViewsMade(
+            @PathVariable String viewerUserId) {
 
-        return ResponseEntity.ok(Map.of("viewsMade", userService.getViewsMade(viewerUserId)));
+        return ResponseEntity.ok(
+                Map.of(
+                        "viewsMade",
+                        userService.getViewsMade(viewerUserId)
+                )
+        );
     }
 
     /**
      * NOTIFICATIONS
      */
     @GetMapping("/notifications/{receiverUserId}")
-    public ResponseEntity<List<NotificationDTO>> getNotifications( @PathVariable String receiverUserId) {
+    public ResponseEntity<List<NotificationDTO>> getNotifications(
+            @PathVariable String receiverUserId) {
 
-        return ResponseEntity.ok(userService.getNotifications(receiverUserId));
+        return ResponseEntity.ok(
+                userService.getNotifications(receiverUserId)
+        );
     }
 
     /**
      * CONSUME NOTIFICATION
      */
     @PutMapping("/notifications/{notificationId}/consume")
-    public ResponseEntity<Map<String, Object>> consumeNotification(@PathVariable Long notificationId) {
+    public ResponseEntity<Map<String, Object>> consumeNotification(
+            @PathVariable Long notificationId) {
 
         userService.consumeNotification(notificationId);
 
-        return ResponseEntity.ok(Map.of("success", true, "message", "Notification consumed successfully"));
+        return ResponseEntity.ok(
+                Map.of(
+                        "success", true,
+                        "message",
+                        "Notification consumed successfully"
+                )
+        );
     }
 
     /**
      * CREATED DATE FILTER VALUES
      */
     @GetMapping("/created-on-filters")
-    public ResponseEntity<List<Map<String, String>>>
-    getCreatedOnFilters() {
+    public ResponseEntity<List<Map<String, String>>> getCreatedOnFilters() {
 
         return ResponseEntity.ok(
                 List.of(
@@ -148,31 +194,82 @@ public class UserController {
                 )
         );
     }
+
+    /**
+     * DASHBOARD
+     */
     @GetMapping("/dashboard")
     public ResponseEntity<Page<UserDetailsDTO>> getOppositeUsers(
             @RequestParam String role,
             @RequestParam Map<String, String> filters,
             Pageable pageable) {
-        return ResponseEntity.ok(userService.getOppositeUsers(
+
+        return ResponseEntity.ok(
+                userService.getOppositeUsers(
                         role,
                         pageable,
                         filters
                 )
         );
     }
-    @PostMapping("/job-seeker-profile")
+
+    /**
+     * SAVE JOB SEEKER PROFILE
+     */
+    @PostMapping(
+            value = "/job-seeker-profile",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+    )
     public ResponseEntity<?> saveJobSeekerProfile(
-            @RequestBody JobSeekerProfileDTO dto) {
+            @RequestPart("profile") JobSeekerProfileDTO dto,
+            @RequestPart("resume") MultipartFile resumeFile) {
 
-        userService.saveJobSeekerProfile(dto);
+        try {
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "success", true,
-                        "message", "Profile Saved Successfully"
-                )
-        );
+            logger.info(
+                    "Saving Job Seeker Profile for User : {}",
+                    dto.getUserId()
+            );
+
+            String resumeKey =
+                    s3Service.uploadResume(
+                            resumeFile,
+                            dto.getUserId()
+                    );
+
+            dto.setResumeS3Key(resumeKey);
+
+            userService.saveJobSeekerProfile(dto);
+
+            return ResponseEntity.ok(
+                    Map.of(
+                            "success", true,
+                            "message", "Profile Saved Successfully",
+                            "resumeS3Key", resumeKey
+                    )
+            );
+
+        } catch (Exception e) {
+
+            logger.error(
+                    "Error saving profile for user {}",
+                    dto.getUserId(),
+                    e
+            );
+
+            return ResponseEntity.internalServerError()
+                    .body(
+                            Map.of(
+                                    "success", false,
+                                    "message", e.getMessage()
+                            )
+                    );
+        }
     }
+
+    /**
+     * GET JOB SEEKER PROFILE
+     */
     @GetMapping("/job-seeker-profile/{userId}")
     public ResponseEntity<?> getJobSeekerProfile(
             @PathVariable String userId) {
@@ -180,6 +277,35 @@ public class UserController {
         return ResponseEntity.ok(
                 userService.getJobSeekerProfile(userId)
         );
+    }
+
+    /**
+     * UPLOAD RESUME ONLY
+     */
+
+    @PostMapping("/upload-resume")
+    public ResponseEntity<String> uploadResume(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("userId") String userId) throws IOException {
+
+        String s3Key = s3Service.uploadResume(file, userId);
+
+        return ResponseEntity.ok(s3Key);
+    }
+
+    @GetMapping("/resume/{userId}")
+    public ResponseEntity<String> getResume(
+            @PathVariable String userId) {
+
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository
+                        .findByUserDetailsUserId(userId)
+                        .orElseThrow();
+
+        String url = s3Service.generatePresignedUrl(
+                profile.getResumeS3Key());
+
+        return ResponseEntity.ok(url);
     }
 
 }

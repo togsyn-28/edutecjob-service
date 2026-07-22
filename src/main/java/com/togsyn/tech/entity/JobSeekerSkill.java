@@ -22,7 +22,4 @@ public class JobSeekerSkill {
     @JoinColumn(name = "sub_skill_id")
     private SubSkill subSkill;
 
-    private Integer yearsOfExperience;
-
-    private Boolean primarySkill;
 }
