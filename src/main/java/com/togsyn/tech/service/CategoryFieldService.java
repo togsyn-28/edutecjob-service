@@ -1,10 +1,8 @@
 package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
-import com.togsyn.tech.entity.CategoryField;
-import com.togsyn.tech.entity.JobSeekerDynamicData;
-import com.togsyn.tech.repo.CategoryFieldRepository;
-import com.togsyn.tech.repo.JobSeekerDynamicDataRepository;
+import com.togsyn.tech.entity.*;
+import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -22,11 +20,32 @@ public class CategoryFieldService {
     @Autowired
     private JobSeekerDynamicDataRepository jobSeekerDynamicDataRepository;
 
+    @Autowired
+    private CompanyRepository companyRepository;
+
+    @Autowired
+    private NoticePeriodRepository noticePeriodRepository;
+
+    @Autowired
+    private LicenseTypeRepository licenseTypeRepository;
+
+    @Autowired
+    private VehicleTypeRepository vehicleTypeRepository;
+
+    @Autowired
+    private MedicalQualificationRepository medicalQualificationRepository;
+
+    @Autowired
+    private MedicalSpecializationRepository medicalSpecializationRepository;
+
+
     public List<CategoryField> getCategoryFields(Long skillId) {
 
         return categoryFieldRepository.findBySkillId(skillId);
 
     }
+
+
 
     @Transactional
     public void saveDynamicData(JobSeekerDynamicDataDTO dto) {
@@ -56,6 +75,8 @@ public class CategoryFieldService {
             jobSeekerDynamicDataRepository.save(data);
         }
     }
+
+
 
     public Map<String, String> getDynamicData(
             String userId,
@@ -95,5 +116,35 @@ public class CategoryFieldService {
         return data.get(0).getSkillId();
     }
 
+    public List<Company> getCompanies() {
+
+        return companyRepository.findAll();
+
+    }
+
+    public List<NoticePeriod> getNoticePeriods() {
+
+        return noticePeriodRepository.findAll();
+
+    }
+
+
+    public List<LicenseType> getLicenseTypes() {
+
+        return licenseTypeRepository.findAll();
+
+    }
+
+    public List<VehicleType> getVehicleTypes(){
+         return  vehicleTypeRepository.findAll();
+    }
+
+    public List<MedicalQualification> getMedicalQualifications() {
+        return medicalQualificationRepository.findAll();
+    }
+
+    public List<MedicalSpecialization> getMedicalSecialization(){
+        return medicalSpecializationRepository.findAll();
+    }
 
 }

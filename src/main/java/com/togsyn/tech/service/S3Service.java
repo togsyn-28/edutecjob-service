@@ -7,7 +7,11 @@ import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
-
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
+import java.time.Duration;
+import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import java.io.IOException;
 import java.util.UUID;
 
@@ -19,6 +23,9 @@ public class S3Service {
     private String bucketName;
 
     private final S3Client s3Client;
+
+    private final S3Presigner s3Presigner;
+
 
     public String uploadResume(MultipartFile file, String userId)
             throws IOException {

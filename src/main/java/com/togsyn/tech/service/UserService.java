@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Map;
+import java.util.HashMap;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -107,6 +108,9 @@ public class UserService {
     @Autowired
     private QualificationRepository qualificationRepository;
 
+    @Autowired
+    private CityRepository cityRepository;
+
 
 
     // ================= SAVE MORE INFO =================
@@ -149,7 +153,7 @@ public class UserService {
         }
 
 
-        JobSeekerProfile profile;
+      /*  JobSeekerProfile profile;
 
         if (dto.getId() != null) {
             profile = jobSeekerProfileRepository
@@ -158,17 +162,22 @@ public class UserService {
                             new RuntimeException("Profile not found"));
         } else {
             profile = new JobSeekerProfile();
-        }
+        }*/
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository
+                        .findByUserDetailsUserId(dto.getUserId())
+                        .orElse(new JobSeekerProfile());
 
         profile.setUserDetails(userDetails);
         profile.setHeadLine(dto.getHeadLine());
         profile.setCurrentLocation(dto.getCurrentLocation());
         profile.setAboutMe(dto.getAboutMe());
         profile.setYearsOfExperience(dto.getYearsOfExperience());
+        profile.setSkillId(dto.getCategoryId());
         profile.setResumeS3Key(dto.getResumeS3Key());
 
-        String resumeUrl =
-                s3Service.generatePublicLink(dto.getResumeS3Key());
+       String resumeUrl =
+               s3Service.generatePublicLink(dto.getResumeS3Key());
 
         profile.setResumeUrl(resumeUrl);
 
@@ -193,6 +202,32 @@ public class UserService {
                 profile.getJobSeekerSkill().add(skill);
             }
         }
+        // Educational Information
+
+        if (dto.getQualificationId() != null) {
+
+            Qualification qualification =
+                    qualificationRepository
+                            .findById(
+                                    dto.getQualificationId()
+                            )
+                            .orElseThrow(() ->
+                                    new RuntimeException(
+                                            "Qualification not found"
+                                    ));
+
+            profile.setQualification(
+                    qualification
+            );
+        }
+
+        profile.setSpecialization(
+                dto.getSpecialization()
+        );
+
+        profile.setYearOfPassing(
+                dto.getYearOfPassing()
+        );
 
         jobSeekerProfileRepository.save(profile);
     }
@@ -470,6 +505,28 @@ public class UserService {
                 profile.getJobSeekerSkill().add(skill);
             }
         }
+        if (dto.getQualificationId() != null) {
+
+            Qualification qualification =
+                    qualificationRepository
+                            .findById(dto.getQualificationId())
+                            .orElseThrow(() ->
+                                    new RuntimeException(
+                                            "Qualification not found"
+                                    ));
+
+            profile.setQualification(
+                    qualification
+            );
+        }
+
+        profile.setSpecialization(
+                dto.getSpecialization()
+        );
+
+        profile.setYearOfPassing(
+                dto.getYearOfPassing()
+        );
 
         jobSeekerProfileRepository.save(profile);
     }
@@ -497,45 +554,92 @@ public class UserService {
         dto.setProfileViews(profile.getProfileViews());
         dto.setActive(profile.getActive());
         dto.setYearsOfExperience(profile.getYearsOfExperience());
+        dto.setCategoryId(profile.getSkillId());
 
-        List<JobSeekerSkillDTO> skillDtos = profile.getJobSeekerSkill()
-                .stream()
-                .map(skill -> {
-                    JobSeekerSkillDTO skillDto = new JobSeekerSkillDTO();
+        // Educational Information
 
-                    skillDto.setId(skill.getId());
-        dto.setCurrentLocation(profile.getCurrentLocation());
-
-        dto.setAboutMe(profile.getAboutMe());
-
-        dto.setResumeUrl(profile.getResumeUrl());
         if (profile.getQualification() != null) {
 
-            dto.setQualificationId(profile
-                    .getQualification()
+            dto.setQualificationId(
+                    profile.getQualification()
                             .getId()
             );
         }
 
-                    if (skill.getSubSkill() != null) {
-                        skillDto.setSkillId(
-                                skill.getSubSkill().getId());
-        dto.setSpecialization(profile.getSpecialization());
+        dto.setSpecialization(
+                profile.getSpecialization()
+        );
 
-                        skillDto.setSkillName(
-                                skill.getSubSkill().getName());
-                    }
+        dto.setYearOfPassing(
+                profile.getYearOfPassing()
+        );
 
-                    return skillDto;
-                })
-                .toList();
+        // Skills
+
+        List<JobSeekerSkillDTO> skillDtos =
+                profile.getJobSeekerSkill()
+                        .stream()
+                        .map(skill -> {
+
+                            JobSeekerSkillDTO skillDto =
+                                    new JobSeekerSkillDTO();
+
+                            skillDto.setId(
+                                    skill.getId()
+                            );
+
+                            if (skill.getSubSkill() != null) {
+
+                                skillDto.setSkillId(
+                                        skill.getSubSkill()
+                                                .getId()
+                                );
+
+                                skillDto.setSkillName(
+                                        skill.getSubSkill()
+                                                .getName()
+                                );
+                            }
+
+                            return skillDto;
+                        })
+                        .toList();
 
         dto.setJobSeekerSkill(skillDtos);
-        dto.setYearOfPassing(profile.getYearOfPassing());
 
         return dto;
     }
 
+    public List<Map<String, Object>> searchCities(
+            String keyword) {
+
+        return cityRepository
+                .findTop20ByCityNameContainingIgnoreCase(keyword)
+                .stream()
+                .map(city -> {
+
+                    Map<String, Object> map =
+                            new HashMap<>();
+
+                    map.put(
+                            "id",
+                            city.getId());
+
+                    map.put(
+                            "displayName",
+                            city.getCityName()
+                                    + ", "
+                                    + city.getState()
+                                    .getStateName()
+                                    + ", "
+                                    + city.getState()
+                                    .getCountry()
+                                    .getCountryName());
+
+                    return map;
+                })
+                .toList();
+    }
     public UserDetailsDTO getUserByUserId(String userId) {
 
         logger.info("Fetching user profile for userId:{}", userId);

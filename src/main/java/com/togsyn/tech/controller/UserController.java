@@ -217,12 +217,11 @@ public class UserController {
      * SAVE JOB SEEKER PROFILE
      */
     @PostMapping(
-            value = "/job-seeker-profile",
-            consumes = MediaType.MULTIPART_FORM_DATA_VALUE
+            value = "/job-seeker-profile"
     )
     public ResponseEntity<?> saveJobSeekerProfile(
-            @RequestPart("profile") JobSeekerProfileDTO dto,
-            @RequestPart("resume") MultipartFile resumeFile) {
+            @RequestPart("profile") JobSeekerProfileDTO dto)
+             {
 
         try {
 
@@ -231,13 +230,7 @@ public class UserController {
                     dto.getUserId()
             );
 
-            String resumeKey =
-                    s3Service.uploadResume(
-                            resumeFile,
-                            dto.getUserId()
-                    );
 
-            dto.setResumeS3Key(resumeKey);
 
             userService.saveJobSeekerProfile(dto);
 
@@ -245,7 +238,7 @@ public class UserController {
                     Map.of(
                             "success", true,
                             "message", "Profile Saved Successfully",
-                            "resumeS3Key", resumeKey
+                            "resumeS3Key", "resumeKey"
                     )
             );
 
@@ -306,6 +299,16 @@ public class UserController {
                 profile.getResumeS3Key());
 
         return ResponseEntity.ok(url);
+    }
+    @GetMapping("/cities/search")
+    public ResponseEntity<?> searchCities(
+            @RequestParam String keyword) {
+
+        return ResponseEntity.ok(
+                userService.searchCities(
+                        keyword
+                )
+        );
     }
 
 }

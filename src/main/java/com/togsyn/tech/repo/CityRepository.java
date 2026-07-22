@@ -11,4 +11,8 @@ import java.util.List;
 public interface CityRepository extends JpaRepository<City, Long> {
 
     List<City> findByStateId(Long stateId);
+
+    List<City> findTop20ByCityNameContainingIgnoreCase(
+            String keyword
+    );
 }

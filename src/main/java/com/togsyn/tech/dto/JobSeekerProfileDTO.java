@@ -27,6 +27,12 @@ public class JobSeekerProfileDTO {
 
     private Integer yearsOfExperience;
 
+    private Integer qualificationId;
+
+    private String specialization;
+
+    private Integer yearOfPassing;
+
     private Long categoryId;
 
     private String resumeS3Key;

@@ -5,6 +5,7 @@ import com.togsyn.tech.entity.CategoryField;
 import com.togsyn.tech.service.CategoryFieldService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.togsyn.tech.repo.TeachingLevelRepository;
 
 import java.util.List;
 import java.util.Map;
@@ -14,11 +15,14 @@ import java.util.Map;
 public class CategoryFieldController {
 
     private final CategoryFieldService categoryFieldService;
+    private final TeachingLevelRepository teachingLevelRepository;
 
     public CategoryFieldController(
-            CategoryFieldService categoryFieldService) {
+            CategoryFieldService categoryFieldService,
+            TeachingLevelRepository teachingLevelRepository) {
 
         this.categoryFieldService = categoryFieldService;
+        this.teachingLevelRepository = teachingLevelRepository;
     }
 
     @GetMapping("/{skillId}")
@@ -73,4 +77,62 @@ public class CategoryFieldController {
                 categoryFieldService.getSelectedCategory(userId)
         );
     }
+
+    @GetMapping("/teaching-levels")
+    public ResponseEntity<?> getTeachingLevels() {
+
+        return ResponseEntity.ok(
+                teachingLevelRepository.findAll()
+        );
+    }
+
+    @GetMapping("/companies")
+    public ResponseEntity<?> getCompanies() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getCompanies()
+        );
+    }
+
+    @GetMapping("/notice-periods")
+    public ResponseEntity<?> getNoticePeriods() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getNoticePeriods()
+        );
+    }
+
+    @GetMapping("/license-types")
+    public ResponseEntity<?> getLicenseTypes() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getLicenseTypes()
+        );
+    }
+
+    @GetMapping("/vehicle-types")
+    public ResponseEntity<?> getVehicleTypes() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getVehicleTypes()
+        );
+    }
+
+    @GetMapping("/medical-qualifications")
+    public ResponseEntity<?> getMedicalQualifications(){
+        return ResponseEntity.ok(
+                categoryFieldService.getMedicalQualifications()
+
+        );
+    }
+
+    @GetMapping("/medical-specializations")
+    public ResponseEntity<?> getMedicalSpecializations(){
+        return ResponseEntity.ok(
+                categoryFieldService.getMedicalSecialization()
+
+        );
+    }
+
+
 }
