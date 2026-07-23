@@ -21,6 +21,10 @@ public class UserDetailsDTO {
 
     private String phone;
 
+    private String dialCode;
+
+    private String countryName;
+
     private String profilePhoto;
 
     private Boolean active;

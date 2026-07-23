@@ -1,6 +1,8 @@
 package com.togsyn.tech.dto;
 
 import lombok.Data;
+
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.ArrayList;
 
@@ -36,4 +38,6 @@ public class JobSeekerProfileDTO {
     private Long categoryId;
 
     private String resumeS3Key;
+
+    private LocalDateTime resumeUpdatedAt;
 }

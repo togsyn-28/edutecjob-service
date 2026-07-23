@@ -555,6 +555,7 @@ public class UserService {
         dto.setActive(profile.getActive());
         dto.setYearsOfExperience(profile.getYearsOfExperience());
         dto.setCategoryId(profile.getSkillId());
+        dto.setResumeUpdatedAt(profile.getResumeUpdatedAt());
 
         // Educational Information
 
@@ -937,6 +938,18 @@ public class UserService {
 
             dto.getStudentProfile()
                     .setInterests(interestDtos);
+        }
+        if (user.getMobileCountry() != null) {
+
+            dto.setDialCode(
+                    user.getMobileCountry()
+                            .getDialCode()
+            );
+
+            dto.setCountryName(
+                    user.getMobileCountry()
+                            .getCountryName()
+            );
         }
         return dto;
     }

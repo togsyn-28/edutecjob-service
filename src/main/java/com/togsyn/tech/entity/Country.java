@@ -1,10 +1,6 @@
 package com.togsyn.tech.entity;
 
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Table;
+import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -19,4 +15,7 @@ public class Country {
     private Long id;
     private String countryCode;
     private String countryName;
+
+    @Column(name="dial_code")
+    private String dialCode;
 }

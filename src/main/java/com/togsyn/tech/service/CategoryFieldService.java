@@ -50,6 +50,8 @@ public class CategoryFieldService {
     @Transactional
     public void saveDynamicData(JobSeekerDynamicDataDTO dto) {
 
+        System.out.println("Skills = " + dto.getSkills());
+
         jobSeekerDynamicDataRepository
                 .deleteByUserIdAndSkillId(
                         dto.getUserId(),
@@ -70,6 +72,24 @@ public class CategoryFieldService {
 
             data.setFieldValue(
                     String.valueOf(entry.getValue())
+            );
+
+            jobSeekerDynamicDataRepository.save(data);
+        }
+        if (dto.getSkills() != null &&
+                !dto.getSkills().isEmpty()) {
+
+            JobSeekerDynamicData data =
+                    new JobSeekerDynamicData();
+
+            data.setUserId(dto.getUserId());
+
+            data.setSkillId(dto.getSkillId());
+
+            data.setFieldKey("skills");
+
+            data.setFieldValue(
+                    dto.getSkills().toString()
             );
 
             jobSeekerDynamicDataRepository.save(data);

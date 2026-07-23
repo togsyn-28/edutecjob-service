@@ -1,10 +1,12 @@
 package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.SignupRequestDTO;
+import com.togsyn.tech.entity.Country;
 import com.togsyn.tech.entity.UserRole;
 import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.exception.UserAlreadyExistsException;
+import com.togsyn.tech.repo.CountryRepository;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,7 @@ public class SignUpService {
     private final UserDetailsRepository userDetailsRepository;
     private final RoleRepository roleRepository;
     private final KeycloakUtility keycloakUtility;
+    private final CountryRepository countryRepository;
 
     public void signup(SignupRequestDTO request) {
 
@@ -78,6 +81,13 @@ public class SignUpService {
         user.setFirstName(request.getFirstName());
         user.setLastName(request.getLastName());
         user.setPhone(request.getPhone());
+        Country country = countryRepository
+                        .findById(
+                                request.getMobileCountryId()
+                        )
+                        .orElseThrow();
+
+        user.setMobileCountry(country);
         user.setEmail(request.getEmail());
 
         return user;

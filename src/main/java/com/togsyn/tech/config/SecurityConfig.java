@@ -38,6 +38,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/auth/**",
                                 "/users/roles",
+                                "/api/**",
                                 "/category-fields/**"
                         ).permitAll()
 

@@ -43,6 +43,10 @@ public class UserDetails {
             cascade = CascadeType.ALL)
     private Address address;
 
+    @ManyToOne
+    @JoinColumn(name = "mobile_country_id")
+    private Country mobileCountry;
+
     @OneToOne(mappedBy = "userDetails",
             cascade = CascadeType.ALL)
     private Wallet wallet;
