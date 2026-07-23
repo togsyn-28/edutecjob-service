@@ -11,9 +11,11 @@ import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.togsyn.tech.utility.KeycloakUtility;
+
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
@@ -34,6 +36,15 @@ public class SignUpService {
     private final RoleRepository roleRepository;
     private final KeycloakUtility keycloakUtility;
     private final CountryRepository countryRepository;
+    private final RestTemplate restTemplate;
+
+    private static final String CREDENTIAL_TYPE_PASSWORD = "password";
+
+    @Value("${keycloak.base-url}")
+    private String keycloakBaseUrl;
+
+    @Value("${keycloak.admin.realm}")
+    private String realm;
 
     public void signup(SignupRequestDTO request) {
 
@@ -127,35 +138,20 @@ public class SignUpService {
             headers.setBearerAuth(token);
             headers.setContentType(MediaType.APPLICATION_JSON);
 
-            Map<String, Object> userPayload = new HashMap<>();
-
-            userPayload.put("username", request.getEmail());
-            userPayload.put("email", request.getEmail());
-            userPayload.put("firstName",
-                    request.getFirstName());
-            userPayload.put("lastName",
-                    request.getLastName());
-            userPayload.put("enabled", true);
-
-            userPayload.put(
-                    "credentials",
-                    List.of(
-                            Map.of(
-                                    "type", "password",
-                                    "value", request.getPassword(),
-                                    "temporary", false
-                            )
-                    )
-            );
+            Map<String, Object> userPayload = buildUserPayload(request);
 
             HttpEntity<Map<String, Object>> entity =
                     new HttpEntity<>(userPayload, headers);
 
-            RestTemplate restTemplate = new RestTemplate();
+            String url = String.format(
+                    "%s/admin/realms/%s/users",
+                    keycloakBaseUrl,
+                    realm
+            );
 
             ResponseEntity<String> response =
                     restTemplate.postForEntity(
-                            "http://localhost:8084/admin/realms/togsyn/users",
+                            url,
                             entity,
                             String.class
                     );
@@ -175,5 +171,30 @@ public class SignUpService {
                     ex
             );
         }
+    }
+
+    private Map<String, Object> buildUserPayload(SignupRequestDTO request) {
+
+        Map<String, Object> payload = new HashMap<>();
+
+        payload.put("username", request.getEmail());
+        payload.put("email", request.getEmail());
+        payload.put("firstName", request.getFirstName());
+        payload.put("lastName", request.getLastName());
+        payload.put("enabled", true);
+        payload.put(
+                "credentials",
+                List.of(buildCredentialPayload(request.getPassword()))
+        );
+
+        return payload;
+    }
+
+    private Map<String, Object> buildCredentialPayload(String rawPassword) {
+        Map<String, Object> credential = new HashMap<>();
+        credential.put("type", CREDENTIAL_TYPE_PASSWORD);
+        credential.put("value", rawPassword);
+        credential.put("temporary", false);
+        return credential;
     }
 }

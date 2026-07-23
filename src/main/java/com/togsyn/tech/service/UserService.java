@@ -9,6 +9,7 @@ import com.togsyn.tech.exception.NotificationNotFoundException;
 import com.togsyn.tech.exception.UserNotFoundException;
 import com.togsyn.tech.exception.WalletNotFoundException;
 import com.togsyn.tech.repo.*;
+import com.togsyn.tech.utility.JobSeekerProfileMapper;
 import com.togsyn.tech.utility.KeycloakUtility;
 import jakarta.persistence.criteria.Predicate;
 import org.jspecify.annotations.NullMarked;
@@ -110,6 +111,8 @@ public class UserService {
 
     @Autowired
     private CityRepository cityRepository;
+
+    private JobSeekerProfileMapper jobSeekerProfileMapper;
 
 
 
@@ -532,8 +535,9 @@ public class UserService {
     }
 
 
-    public JobSeekerProfileDTO getJobSeekerProfile(String userId) {
 
+
+    public JobSeekerProfileDTO getJobSeekerProfile(String userId) {
         JobSeekerProfile profile = jobSeekerProfileRepository
                 .findByUserDetailsUserId(userId)
                 .orElse(null);
@@ -608,7 +612,7 @@ public class UserService {
 
         dto.setJobSeekerSkill(skillDtos);
 
-        return dto;
+        return jobSeekerProfileMapper.toDto(profile, userId);
     }
 
     public List<Map<String, Object>> searchCities(

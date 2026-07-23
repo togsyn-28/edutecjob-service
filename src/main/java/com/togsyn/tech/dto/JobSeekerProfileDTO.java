@@ -40,4 +40,8 @@ public class JobSeekerProfileDTO {
     private String resumeS3Key;
 
     private LocalDateTime resumeUpdatedAt;
+    private QualificationDTO qualification;
+
+    private String collegeNameOrSchool;
+
 }

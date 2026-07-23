@@ -39,8 +39,7 @@ public class UserDetails {
 
     private Boolean active = true;
 
-    @OneToOne(mappedBy = "userDetails",
-            cascade = CascadeType.ALL)
+    @OneToOne(mappedBy = "userDetails", cascade = CascadeType.ALL)
     private Address address;
 
     @ManyToOne
@@ -54,20 +53,16 @@ public class UserDetails {
     @OneToMany(mappedBy = "userDetails", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<UserRole> userRoles = new ArrayList<>();
 
-    @OneToOne(mappedBy = "userDetails",
-            cascade = CascadeType.ALL)
+    @OneToOne(mappedBy = "userDetails", cascade = CascadeType.ALL)
     private TeacherProfile teacherProfile;
 
-    @OneToOne(mappedBy = "userDetails",
-            cascade = CascadeType.ALL)
+    @OneToOne(mappedBy = "userDetails", cascade = CascadeType.ALL)
     private StudentProfile studentProfile;
 
-    @OneToOne(mappedBy = "userDetails",
-            cascade = CascadeType.ALL)
+    @OneToOne(mappedBy = "userDetails", cascade = CascadeType.ALL)
     private JobSeekerProfile jobSeekerProfile;
 
-    @OneToOne(mappedBy = "userDetails",
-            cascade = CascadeType.ALL)
+    @OneToOne(mappedBy = "userDetails", cascade = CascadeType.ALL)
     private RecruiterProfile recruiterProfile;
 
     @CreationTimestamp

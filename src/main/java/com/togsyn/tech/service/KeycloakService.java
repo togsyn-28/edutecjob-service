@@ -15,10 +15,10 @@ import java.util.Map;
 @Service
 public class KeycloakService {
 
-    @Value("${keycloak.url}")
+    @Value("${keycloak.base-url}")
     private String keycloakUrl;
 
-    @Value("${keycloak.realm}")
+    @Value("${keycloak.admin.realm}")
     private String realm;
 
     private final KeycloakUtility keycloakUtility;

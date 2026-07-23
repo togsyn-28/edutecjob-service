@@ -4,7 +4,7 @@ import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.service.AuthService;
 import com.togsyn.tech.service.SignUpService;
-import com.togsyn.tech.utility.KeycloakUtility;
+import lombok.AllArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,42 +22,25 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/auth")
+@AllArgsConstructor
 public class SignupController {
     private static final Logger logger = LoggerFactory.getLogger(SignupController.class);
+
     @Autowired
     private UserDetailsRepository userDetailsRepository;
 
-    @Autowired
-    private  AuthService authService;
+    private  final AuthService authService;
 
-    @Autowired
-    private RoleRepository roleRepository;
+    private final RoleRepository roleRepository;
+    private final SignUpService signUpService;
 
-
-    @Autowired
-    private KeycloakUtility keycloakUtility;
-
-    @Autowired
-    private SignUpService signUpService;
-
-
-
-    @Autowired
-    public SignupController(SignUpService signUpService) {
-        this.signUpService = signUpService;
-    }
 
     @PostMapping("/signup")
     public ResponseEntity<?> signup(@RequestBody SignupRequestDTO request) {
 
         signUpService.signup(request);
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "User registered successfully"
-                )
-        );
+        return ResponseEntity.ok(Map.of("message", "User registered successfully"));
     }
 
 
@@ -68,18 +51,10 @@ public class SignupController {
 
 
     @PostMapping("/forgot-password")
-    public ResponseEntity<?> forgotPassword(
-            @RequestBody ForgotPasswordRequest request) {
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
 
-        authService.sendResetPasswordEmail(
-                request.getEmail());
+        authService.sendResetPasswordEmail(request.getEmail());
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Password reset email sent"));
+        return ResponseEntity.ok(Map.of("message", "Password reset email sent"));
     }
-
-
-
 }

@@ -12,6 +12,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequ
 import java.time.Duration;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+
 import java.io.IOException;
 import java.util.UUID;
 
@@ -23,7 +24,6 @@ public class S3Service {
     private String bucketName;
 
     private final S3Client s3Client;
-
     private final S3Presigner s3Presigner;
 
 
@@ -54,16 +54,10 @@ public class S3Service {
     }
 
     public String generatePublicLink(String key) {
-
-        String url = String.format(
+        return String.format(
                 "https://%s.s3.ap-south-1.amazonaws.com/%s",
                 bucketName,
                 key
-        );
-
-        return String.format(
-                "\"%s\"",
-                url
         );
     }
 

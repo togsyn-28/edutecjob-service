@@ -11,4 +11,6 @@ public class JobSeekerSkillDTO {
 
     private String skillName;
 
+    private String specialization;
+
 }

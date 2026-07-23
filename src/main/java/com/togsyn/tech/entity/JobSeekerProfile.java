@@ -22,17 +22,14 @@ public class JobSeekerProfile {
     @JoinColumn(name = "user_details_id")
     private UserDetails userDetails;
 
-    @ManyToOne
+    @OneToOne
     @JoinColumn(name = "qualification_id")
     private Qualification qualification;
 
     @Column(name = "skill_id")
     private Long skillId;
-    @OneToMany(
-            mappedBy = "jobSeekerProfile",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true
-    )
+
+    @OneToMany(mappedBy = "jobSeekerProfile", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<JobSeekerSkill> jobSeekerSkill = new ArrayList<>();
 
     private String headLine;
@@ -57,4 +54,7 @@ public class JobSeekerProfile {
     private String specialization;
 
     private Integer yearOfPassing;
+
+    private String collegeNameOrSchool;
+
 }
