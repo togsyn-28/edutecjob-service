@@ -1,5 +1,6 @@
 package com.togsyn.tech.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
@@ -16,6 +17,7 @@ public class Qualification {
     @Column(name = "name")
     private String name;
 
+    @JsonIgnore
     @OneToOne(mappedBy = "qualification")
     private JobSeekerProfile jobSeekerProfile;
 

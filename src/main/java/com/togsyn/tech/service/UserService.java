@@ -112,6 +112,7 @@ public class UserService {
     @Autowired
     private CityRepository cityRepository;
 
+    @Autowired
     private JobSeekerProfileMapper jobSeekerProfileMapper;
 
 
@@ -612,7 +613,7 @@ public class UserService {
 
         dto.setJobSeekerSkill(skillDtos);
 
-        return jobSeekerProfileMapper.toDto(profile, userId);
+        return dto;
     }
 
     public List<Map<String, Object>> searchCities(
