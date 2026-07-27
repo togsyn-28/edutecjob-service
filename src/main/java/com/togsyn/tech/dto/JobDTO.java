@@ -30,4 +30,16 @@ public class JobDTO {
     private Boolean active;
 
     private LocalDateTime createdAt;
+
+    private Long categoryId;
+
+    private Long companyId;
+
+    private String employmentType;
+
+    private String workMode;
+
+    private Integer openings;
+
+    private Long noticePeriodId;
 }

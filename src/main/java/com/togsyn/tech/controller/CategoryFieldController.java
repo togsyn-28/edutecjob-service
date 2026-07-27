@@ -1,5 +1,7 @@
 package com.togsyn.tech.controller;
 
+import com.togsyn.tech.dto.JobDTO;
+import com.togsyn.tech.dto.JobDynamicRequirementDTO;
 import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
 import com.togsyn.tech.entity.CategoryField;
 import com.togsyn.tech.service.CategoryFieldService;
@@ -25,7 +27,7 @@ public class CategoryFieldController {
         this.teachingLevelRepository = teachingLevelRepository;
     }
 
-    @GetMapping("/{skillId}")
+    @GetMapping("/skill/{skillId}")
     public ResponseEntity<List<CategoryField>> getCategoryFields(
             @PathVariable Long skillId) {
 
@@ -62,12 +64,79 @@ public class CategoryFieldController {
                 )
         );
     }
-    @PostMapping("/test-post")
-    public ResponseEntity<String> testPost() {
 
-        System.out.println("===== TEST POST HIT =====");
+    @GetMapping("/recruiter/{skillId}")
+    public ResponseEntity<?> getRecruiterCategoryFields(
+            @PathVariable Long skillId) {
 
-        return ResponseEntity.ok("OK");
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getRecruiterCategoryFields(
+                                skillId
+                        )
+        );
+    }
+
+    @PostMapping("/job")
+    public ResponseEntity<?> saveJob(
+            @RequestBody JobDTO dto) {
+
+        Long jobId =
+                categoryFieldService
+                        .saveJob(dto);
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "jobId",
+                        jobId
+                )
+        );
+    }
+
+
+    @PostMapping("/job-dynamic-data")
+    public ResponseEntity<?> saveJobDynamicData(
+            @RequestBody
+            JobDynamicRequirementDTO dto) {
+
+        categoryFieldService.saveJobDynamicRequirements(dto);
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "success",
+                        true
+                )
+        );
+    }
+
+    @GetMapping("/job-dynamic-data/{jobId}")
+    public ResponseEntity<?> getJobDynamicData(
+            @PathVariable Long jobId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getJobDynamicRequirements(
+                                jobId
+                        )
+        );
+    }
+
+    @GetMapping("/recruiter-jobs")
+    public ResponseEntity<?> getJobs() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getJobs()
+        );
+
+    }
+
+    @GetMapping("/job/{jobId}")
+    public ResponseEntity<?> getJob(
+            @PathVariable Long jobId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getJob(jobId)
+        );
     }
     @GetMapping("/selected-category/{userId}")
     public ResponseEntity<?> getSelectedCategory(

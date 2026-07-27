@@ -38,5 +38,8 @@ public class CategoryField {
     @Column(name = "display_order")
     private Integer displayOrder;
 
+    @Column(name = "recruiter_visible")
+    private Boolean recruiterVisible;
+
     private Boolean active;
 }

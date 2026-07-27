@@ -36,6 +36,21 @@ public class Job {
     @Column(length = 5000)
     private String description;
 
+    @Column(name = "category_id")
+    private Long categoryId;
+
+    @Column(name = "company_id")
+    private Long companyId;
+
+    @Column(name = "notice_period_id")
+    private Long noticePeriodId;
+
+    private String employmentType;
+
+    private String workMode;
+
+    private Integer openings;
+
     private Boolean active;
 
     private LocalDateTime createdAt;

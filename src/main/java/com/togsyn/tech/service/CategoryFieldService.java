@@ -1,5 +1,7 @@
 package com.togsyn.tech.service;
 
+import com.togsyn.tech.dto.JobDTO;
+import com.togsyn.tech.dto.JobDynamicRequirementDTO;
 import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
 import com.togsyn.tech.entity.*;
 import com.togsyn.tech.repo.*;
@@ -7,6 +9,7 @@ import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +40,15 @@ public class CategoryFieldService {
 
     @Autowired
     private MedicalSpecializationRepository medicalSpecializationRepository;
+
+    @Autowired
+    private JobDynamicRequirementRepository jobDynamicRequirementRepository;
+
+    @Autowired
+    private JobRepository jobRepository;
+
+    @Autowired
+    private RecruiterProfileRepository recruiterProfileRepository;
 
 
     public List<CategoryField> getCategoryFields(Long skillId) {
@@ -142,6 +154,122 @@ public class CategoryFieldService {
 
     }
 
+    @Transactional
+    public void saveJobDynamicRequirements(
+            JobDynamicRequirementDTO dto) {
+
+        jobDynamicRequirementRepository
+                .deleteByJobId(
+                        dto.getJobId()
+                );
+
+        for (Map.Entry<String, Object> entry :
+                dto.getDynamicFields().entrySet()) {
+
+            JobDynamicRequirement data =
+                    new JobDynamicRequirement();
+
+            data.setJobId(
+                    dto.getJobId()
+            );
+
+            data.setFieldKey(
+                    entry.getKey()
+            );
+
+            data.setFieldValue(
+                    String.valueOf(
+                            entry.getValue()
+                    )
+            );
+
+            jobDynamicRequirementRepository
+                    .save(data);
+        }
+    }
+
+    public Long saveJob(JobDTO dto) {
+
+        Job job = new Job();
+
+        job.setTitle(dto.getTitle());
+        job.setCategoryId(dto.getCategoryId());
+        job.setCompanyId(dto.getCompanyId());
+        job.setEmploymentType(dto.getEmploymentType());
+        job.setWorkMode(dto.getWorkMode());
+        job.setLocation(dto.getLocation());
+        job.setMinExperience(dto.getMinExperience());
+        job.setMaxExperience(dto.getMaxExperience());
+        job.setMinSalary(dto.getMinSalary());
+        job.setMaxSalary(dto.getMaxSalary());
+        job.setNoticePeriodId(dto.getNoticePeriodId());
+        job.setOpenings(dto.getOpenings());
+        job.setDescription(dto.getDescription());
+
+        job.setActive(true);
+        job.setCreatedAt(LocalDateTime.now());
+
+        Job savedJob = jobRepository.save(job);
+
+        return savedJob.getId();
+    }
+
+    public Map<String, String> getJobDynamicRequirements(
+            Long jobId) {
+
+        List<JobDynamicRequirement> data =
+                jobDynamicRequirementRepository
+                        .findByJobId(jobId);
+
+        Map<String, String> result =
+                new HashMap<>();
+
+        for (JobDynamicRequirement item : data) {
+
+            result.put(
+                    item.getFieldKey(),
+                    item.getFieldValue()
+            );
+        }
+
+        return result;
+    }
+
+    public List<CategoryField>
+    getRecruiterCategoryFields(
+            Long skillId) {
+
+        return categoryFieldRepository
+                .findBySkillIdAndRecruiterVisibleTrue(
+                        skillId
+                );
+
+    }
+
+    public List<Job> getJobs() {
+
+        return jobRepository
+                .findAllByOrderByCreatedAtDesc()
+                .stream()
+                .filter(job ->
+                        job.getTitle() != null &&
+                                !job.getTitle().trim().isEmpty()
+                )
+                .toList();
+
+    }
+
+
+    public Job getJob(Long jobId) {
+
+        return jobRepository
+                .findById(jobId)
+                .orElseThrow();
+
+    }
+
+
+
     public List<NoticePeriod> getNoticePeriods() {
 
         return noticePeriodRepository.findAll();
@@ -166,5 +294,7 @@ public class CategoryFieldService {
     public List<MedicalSpecialization> getMedicalSecialization(){
         return medicalSpecializationRepository.findAll();
     }
+
+
 
 }
