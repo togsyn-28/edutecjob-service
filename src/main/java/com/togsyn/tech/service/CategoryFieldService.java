@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,9 @@ public class CategoryFieldService {
 
     @Autowired
     private JobSeekerDynamicDataRepository jobSeekerDynamicDataRepository;
+
+    @Autowired
+    private SubSkillRepository subSkillRepository;
 
     @Autowired
     private CompanyRepository companyRepository;
@@ -48,7 +52,14 @@ public class CategoryFieldService {
     private JobRepository jobRepository;
 
     @Autowired
+    private JobApplicationRepository jobApplicationRepository;
+
+    @Autowired
     private RecruiterProfileRepository recruiterProfileRepository;
+
+    @Autowired
+    private JobSeekerProfileRepository jobSeekerProfileRepository;
+
 
 
     public List<CategoryField> getCategoryFields(Long skillId) {
@@ -266,6 +277,148 @@ public class CategoryFieldService {
                 .findById(jobId)
                 .orElseThrow();
 
+    }
+    public long getJobCount() {
+
+        return jobRepository.count();
+
+    }
+
+    public List<Map<String, Object>>
+    getMatchingCandidates() {
+
+        Job latestJob = jobRepository.findTopByOrderByCreatedAtDesc();
+
+        Long categoryId = latestJob.getCategoryId();
+
+        List<JobSeekerProfile> candidates = jobSeekerProfileRepository
+                        .findBySkillId(categoryId);
+
+        return candidates.stream()
+                .map(profile -> {
+
+                    Map<String, Object> candidate =
+                            new HashMap<>();
+
+                    candidate.put(
+                            "firstName",
+                            profile.getUserDetails()
+                                    .getFirstName()
+                    );
+
+                    candidate.put(
+                            "lastName",
+                            profile.getUserDetails()
+                                    .getLastName()
+                    );
+
+
+
+                    candidate.put(
+                            "headLine",
+                            profile.getHeadLine()
+                    );
+                    List<JobSeekerDynamicData> dynamicData =
+                            jobSeekerDynamicDataRepository
+                                    .findByUserId(
+                                            profile.getUserDetails()
+                                                    .getUserId()
+                                    );
+                    System.out.println(
+                            "Dynamic Data Count: "
+                                    + dynamicData.size()
+                    );
+
+                    List<String> skillNames =
+                            new ArrayList<>();
+
+                    for (JobSeekerDynamicData data : dynamicData) {
+
+                        System.out.println(
+                                data.getFieldKey()
+                                        + " = "
+                                        + data.getFieldValue()
+                        );
+
+                        if ("skills".equalsIgnoreCase(
+                                data.getFieldKey())) {
+
+                            String value =
+                                    data.getFieldValue();
+
+                            if (value != null
+                                    && !value.isBlank()) {
+
+                                String[] ids =
+                                        value.replace("[", "")
+                                                .replace("]", "")
+                                                .split(",");
+
+                                for (String id : ids) {
+
+                                    Long subSkillId =
+                                            Long.parseLong(
+                                                    id.trim()
+                                            );
+
+                                    SubSkill subSkill =
+                                            subSkillRepository
+                                                    .findById(subSkillId)
+                                                    .orElse(null);
+
+                                    if (subSkill != null) {
+
+                                        skillNames.add(
+                                                subSkill.getName()
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+
+                    candidate.put(
+                            "currentLocation",
+                            profile.getCurrentLocation()
+                    );
+
+                    candidate.put(
+                            "specialization",
+                            profile.getSpecialization()
+                    );
+
+                    candidate.put(
+                            "qualification",
+                            profile.getQualification() != null
+                                    ? profile.getQualification().getName()
+                                    : ""
+                    );
+
+                    candidate.put(
+                            "yearOfPassing",
+                            profile.getYearOfPassing()
+                    );
+
+                    candidate.put(
+                            "skills",
+                            skillNames
+                    );
+
+
+                    return candidate;
+
+                })
+                .toList();
+    }
+
+    public List<JobApplication>
+    getAppliedJobs(String userId) {
+
+        return jobApplicationRepository
+                .findByJobSeekerProfile_UserDetails_UserId(
+                        userId
+                );
     }
 
 

@@ -138,6 +138,34 @@ public class CategoryFieldController {
                 categoryFieldService.getJob(jobId)
         );
     }
+
+    @GetMapping("/job-count")
+    public ResponseEntity<?> getJobCount() {
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "count",
+                        categoryFieldService.getJobCount()
+                )
+        );
+
+    }
+    @GetMapping("/matching-candidates")
+    public ResponseEntity<?> getMatchingCandidates() {
+
+        return ResponseEntity.ok(categoryFieldService.getMatchingCandidates());
+
+    }
+
+    @GetMapping("/applied-jobs/{userId}")
+    public ResponseEntity<?> getAppliedJobs(
+            @PathVariable String userId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getAppliedJobs(userId)
+        );
+    }
     @GetMapping("/selected-category/{userId}")
     public ResponseEntity<?> getSelectedCategory(
             @PathVariable String userId) {
