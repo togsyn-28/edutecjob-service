@@ -64,6 +64,8 @@ public class KeycloakUtility {
                 + "/realms/" + properties.getAdmin().getRealm()
                 + "/protocol/openid-connect/token";
 
+
+
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 
@@ -84,7 +86,7 @@ public class KeycloakUtility {
             body.add("client_id", properties.getAdmin().getClientId());
             body.add("username", properties.getAdmin().getUsername());
             body.add("password", properties.getAdmin().getPassword());
-        }
+                 }
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(body, headers);
 

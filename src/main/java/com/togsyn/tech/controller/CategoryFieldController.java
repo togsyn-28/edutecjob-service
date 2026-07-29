@@ -150,6 +150,17 @@ public class CategoryFieldController {
         );
 
     }
+    @GetMapping("/applicants-count")
+    public ResponseEntity<?> getApplicantsCount() {
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "count",
+                        categoryFieldService.getApplicantsCount()
+                )
+        );
+
+    }
     @GetMapping("/matching-candidates")
     public ResponseEntity<?> getMatchingCandidates() {
 
@@ -166,6 +177,60 @@ public class CategoryFieldController {
                         .getAppliedJobs(userId)
         );
     }
+    @GetMapping("/job-applicants/{jobId}")
+    public ResponseEntity<?> getApplicants(
+            @PathVariable Long jobId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getApplicants(jobId)
+        );
+
+    }
+
+    @PutMapping("/job/activate/{jobId}")
+    public ResponseEntity<?> activateJob(
+            @PathVariable Long jobId) {
+
+        categoryFieldService
+                .activateJob(jobId);
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "message",
+                        "Job Activated Successfully"
+                )
+        );
+
+    }
+
+    @PutMapping("/job/deactivate/{jobId}")
+    public ResponseEntity<?> deactivateJob(
+            @PathVariable Long jobId) {
+
+        categoryFieldService
+                .deactivateJob(jobId);
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "message",
+                        "Job Deactivated Successfully"
+                )
+        );
+
+    }
+
+    @GetMapping("/candidate-profile/{profileId}")
+    public ResponseEntity<?> getCandidateProfile(
+            @PathVariable Long profileId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getCandidateProfile(profileId)
+        );
+
+    }
+
     @GetMapping("/selected-category/{userId}")
     public ResponseEntity<?> getSelectedCategory(
             @PathVariable String userId) {

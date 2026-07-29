@@ -1,5 +1,6 @@
 package com.togsyn.tech.service;
 
+import com.togsyn.tech.dto.ApplyJobDTO;
 import com.togsyn.tech.dto.JobDTO;
 import com.togsyn.tech.dto.JobDynamicRequirementDTO;
 import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
@@ -59,6 +60,8 @@ public class CategoryFieldService {
 
     @Autowired
     private JobSeekerProfileRepository jobSeekerProfileRepository;
+
+
 
 
 
@@ -225,22 +228,43 @@ public class CategoryFieldService {
         return savedJob.getId();
     }
 
-    public Map<String, String> getJobDynamicRequirements(
+    public Map<String, Object> getJobDynamicRequirements(
             Long jobId) {
 
-        List<JobDynamicRequirement> data =
-                jobDynamicRequirementRepository
+        List<JobDynamicRequirement> data = jobDynamicRequirementRepository
                         .findByJobId(jobId);
 
-        Map<String, String> result =
-                new HashMap<>();
+        Map<String, Object> result = new HashMap<>();
 
         for (JobDynamicRequirement item : data) {
 
-            result.put(
-                    item.getFieldKey(),
-                    item.getFieldValue()
-            );
+            if ("skills".equalsIgnoreCase(
+                    item.getFieldKey())) {
+
+                String value = item.getFieldValue();
+
+                List<String> skillNames = new ArrayList<>();
+
+                String[] ids = value.replace("[", "")
+                                .replace("]", "")
+                                .split(",");
+
+                for (String id : ids) {
+                    if (!id.trim().isEmpty()) {
+                        SubSkill subSkill = subSkillRepository
+                                        .findById(Long.parseLong(
+                                                        id.trim()))
+                                        .orElse(null);
+                        if (subSkill != null) {
+                            skillNames.add(subSkill.getName());
+                        }
+                    }
+                }
+                result.put("skills", skillNames);
+            } else {
+                result.put(item.getFieldKey(),
+                        item.getFieldValue());
+            }
         }
 
         return result;
@@ -284,6 +308,102 @@ public class CategoryFieldService {
 
     }
 
+    @Transactional
+    public String applyJob(
+            ApplyJobDTO dto) {
+
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository
+                        .findByUserDetailsUserId(
+                                dto.getUserId()
+                        )
+                        .orElseThrow();
+
+        Job job =
+                jobRepository
+                        .findById(
+                                dto.getJobId()
+                        )
+                        .orElseThrow();
+
+        boolean alreadyApplied = jobApplicationRepository
+                        .existsByJobIdAndJobSeekerProfile_Id(
+                                job.getId(),
+                                profile.getId()
+                        );
+
+        if (alreadyApplied) {
+
+            return "Already Applied";
+
+        }
+
+        JobApplication application =
+                new JobApplication();
+
+        application.setJob(job);
+
+        application.setJobSeekerProfile(
+                profile
+        );
+
+        application.setStatus(
+                ApplicationStatus.APPLIED
+        );
+
+        application.setAppliedAt(
+                LocalDateTime.now()
+        );
+
+        application.setUpdatedAt(
+                LocalDateTime.now()
+        );
+
+        jobApplicationRepository.save(
+                application
+        );
+
+        return "Application Submitted Successfully";
+
+    }
+
+
+
+    public long getAppliedJobCount(String userId) {
+
+        return jobApplicationRepository.findByJobSeekerProfile_UserDetails_UserId(
+                        userId
+                )
+                .size();
+
+    }
+
+    public List<JobApplication>
+    getApplicants(Long jobId) {
+
+        return jobApplicationRepository
+                .findByJob_Id(jobId);
+
+    }
+
+    public JobSeekerProfile getCandidateProfile(
+            Long profileId) {
+
+        return jobSeekerProfileRepository
+                .findById(profileId)
+                .orElseThrow();
+
+    }
+
+
+    public long getApplicantsCount() {
+
+        return jobApplicationRepository.count();
+
+    }
+
+
+
     public List<Map<String, Object>>
     getMatchingCandidates() {
 
@@ -299,6 +419,11 @@ public class CategoryFieldService {
 
                     Map<String, Object> candidate =
                             new HashMap<>();
+
+                    candidate.put(
+                            "id",
+                            profile.getId()
+                    );
 
                     candidate.put(
                             "firstName",
@@ -404,6 +529,19 @@ public class CategoryFieldService {
                             "skills",
                             skillNames
                     );
+                    boolean applied =
+                            !jobApplicationRepository
+                                    .findByJobSeekerProfile_UserDetails_UserId(
+                                            profile.getUserDetails()
+                                                    .getUserId()
+                                    )
+                                    .isEmpty();
+
+                    candidate.put(
+                            "applied",
+                            applied
+                    );
+
 
 
                     return candidate;
@@ -419,6 +557,36 @@ public class CategoryFieldService {
                 .findByJobSeekerProfile_UserDetails_UserId(
                         userId
                 );
+    }
+
+    @Transactional
+    public void activateJob(
+            Long jobId) {
+
+        Job job =
+                jobRepository
+                        .findById(jobId)
+                        .orElseThrow();
+
+        job.setActive(true);
+
+        jobRepository.save(job);
+
+    }
+
+    @Transactional
+    public void deactivateJob(
+            Long jobId) {
+
+        Job job =
+                jobRepository
+                        .findById(jobId)
+                        .orElseThrow();
+
+        job.setActive(false);
+
+        jobRepository.save(job);
+
     }
 
 
@@ -448,6 +616,19 @@ public class CategoryFieldService {
         return medicalSpecializationRepository.findAll();
     }
 
+    public boolean hasApplied(
+            Long jobId,
+            String userId) {
+
+        return jobApplicationRepository
+                .existsByJob_IdAndJobSeekerProfile_UserDetails_UserId(
+                        jobId,
+                        userId
+                );
+
+    }
 
 
-}
+
+
+    }
