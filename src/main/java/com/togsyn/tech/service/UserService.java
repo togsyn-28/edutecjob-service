@@ -354,7 +354,7 @@ public class UserService {
             return;
         }
 
-        TeacherProfile profile = teacherProfileRepository.findByUserDetails_Id(user.getId()).orElse(new TeacherProfile());
+        TeacherProfile profile = teacherProfileRepository.findByUserDetails_UserId(user.getUserId()).orElse(new TeacherProfile());
 
         profile.setUserDetails(user);
 
@@ -421,7 +421,7 @@ public class UserService {
             return;
         }
 
-        StudentProfile profile = studentProfileRepository.findByUserDetails_Id(user.getId()).orElse(new StudentProfile());
+        StudentProfile profile = studentProfileRepository.findByUserDetails_UserId(user.getUserId()).orElse(new StudentProfile());
 
         profile.setUserDetails(user);
 
@@ -652,11 +652,19 @@ public class UserService {
 
         UserDetails user = userDetailsRepository.findByUserId(userId);
 
+
         if (user == null) {
 
             logger.warn("User profile not found for userId:{}", userId);
 
             throw new UserNotFoundException("User not found");
+        }
+        if (Boolean.TRUE.equals(
+                user.getDeleted())) {
+
+            throw new RuntimeException(
+                    "Account has been deleted"
+            );
         }
 
         logger.info("User profile fetched successfully for userId:{}", userId
@@ -746,10 +754,21 @@ public class UserService {
              */
             if ("STUDENT".equalsIgnoreCase(oppositeRole)) {
                 predicates.add(cb.isNotNull(root.get("studentProfile")));
+                predicates.add(cb.isTrue(root.join("studentProfile")
+                                .get("active")));
             }
+
             if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
+
                 predicates.add(cb.isNotNull(root.get("teacherProfile")));
+
+                predicates.add(cb.isTrue(root.join("teacherProfile")
+                                        .get("active")));
             }
+            predicates.add(cb.or(cb.isNull(root.get("deleted")),
+                            cb.isFalse(root.get("deleted"))));
+
+
             /** ACTIVE FILTER*/
             if (filters.containsKey("active")) {
                 predicates.add(cb.equal(root.get("active"), Boolean.parseBoolean(filters.get("active"))));
@@ -1363,5 +1382,27 @@ public class UserService {
                 });
         notification.setFlag("Y");
         userNotificationRepository.save(notification);
+    }
+    @Transactional
+    public void deleteAccount(String userId) {
+
+        UserDetails user = userDetailsRepository
+                        .findByUserId(userId);
+        if (Boolean.TRUE.equals(user.getDeleted())) {
+
+            throw new RuntimeException(
+                    "Account has been deleted"
+            );
+        }
+
+        if (user == null) {
+            throw new RuntimeException("User not found");
+        }
+
+        user.setDeleted(true);
+
+        user.setActive(false);
+
+        userDetailsRepository.save(user);
     }
 }

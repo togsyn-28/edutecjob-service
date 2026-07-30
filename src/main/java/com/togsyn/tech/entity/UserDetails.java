@@ -70,4 +70,7 @@ public class UserDetails {
 
     @UpdateTimestamp
     private LocalDateTime updatedDate;
+
+    @Column(name = "deleted")
+    private Boolean deleted = false;
 }

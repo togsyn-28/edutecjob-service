@@ -15,5 +15,7 @@ public interface JobSeekerProfileRepository extends JpaRepository<JobSeekerProfi
 
     List<JobSeekerProfile> findBySkillId(Long skillId);
 
+    List<JobSeekerProfile> findBySkillIdAndActiveTrue(Long skillId);
+
 
 }

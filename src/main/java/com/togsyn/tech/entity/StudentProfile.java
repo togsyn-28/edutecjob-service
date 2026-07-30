@@ -37,6 +37,8 @@ public class StudentProfile {
 
     private String headLine;
 
+    private Boolean active = true;
+
 
 }
 

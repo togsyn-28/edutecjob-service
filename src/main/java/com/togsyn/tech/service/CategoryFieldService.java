@@ -1,9 +1,6 @@
 package com.togsyn.tech.service;
 
-import com.togsyn.tech.dto.ApplyJobDTO;
-import com.togsyn.tech.dto.JobDTO;
-import com.togsyn.tech.dto.JobDynamicRequirementDTO;
-import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
+import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.*;
 import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
@@ -60,6 +57,12 @@ public class CategoryFieldService {
 
     @Autowired
     private JobSeekerProfileRepository jobSeekerProfileRepository;
+
+    @Autowired
+    private TeacherProfileRepository teacherProfileRepository;
+
+    @Autowired
+    private StudentProfileRepository studentProfileRepository;
 
 
 
@@ -203,8 +206,17 @@ public class CategoryFieldService {
     }
 
     public Long saveJob(JobDTO dto) {
+        Job job;
+        if (dto.getId()!=null){
+            job = jobRepository.findById(dto.getId())
+                    .orElseThrow();
+        } else {
+            job = new Job();
+            job.setCreatedAt(LocalDateTime.now());
+            job.setActive(true);
+        }
 
-        Job job = new Job();
+
 
         job.setTitle(dto.getTitle());
         job.setCategoryId(dto.getCategoryId());
@@ -237,34 +249,51 @@ public class CategoryFieldService {
         Map<String, Object> result = new HashMap<>();
 
         for (JobDynamicRequirement item : data) {
-
             if ("skills".equalsIgnoreCase(
                     item.getFieldKey())) {
 
-                String value = item.getFieldValue();
+                String value =
+                        item.getFieldValue();
 
-                List<String> skillNames = new ArrayList<>();
-
-                String[] ids = value.replace("[", "")
+                String[] ids =
+                        value.replace("[", "")
                                 .replace("]", "")
                                 .split(",");
 
+                List<Long> skillIds =
+                        new ArrayList<>();
+
                 for (String id : ids) {
+
                     if (!id.trim().isEmpty()) {
-                        SubSkill subSkill = subSkillRepository
-                                        .findById(Long.parseLong(
-                                                        id.trim()))
-                                        .orElse(null);
-                        if (subSkill != null) {
-                            skillNames.add(subSkill.getName());
+
+                        if (id.trim().matches("\\d+")) {
+
+                            skillIds.add(
+                                    Long.parseLong(
+                                            id.trim()
+                                    )
+                            );
+
                         }
                     }
                 }
-                result.put("skills", skillNames);
+
+                result.put(
+                        "skills",
+                        skillIds
+                );
+
             } else {
-                result.put(item.getFieldKey(),
-                        item.getFieldValue());
+
+                result.put(
+                        item.getFieldKey(),
+                        item.getFieldValue()
+                );
+
             }
+
+
         }
 
         return result;
@@ -412,9 +441,11 @@ public class CategoryFieldService {
         Long categoryId = latestJob.getCategoryId();
 
         List<JobSeekerProfile> candidates = jobSeekerProfileRepository
-                        .findBySkillId(categoryId);
+                        .findBySkillIdAndActiveTrue(categoryId);
 
         return candidates.stream()
+                .filter(profile -> !Boolean.TRUE.equals(profile.getUserDetails()
+                        .getDeleted()))
                 .map(profile -> {
 
                     Map<String, Object> candidate =
@@ -544,6 +575,7 @@ public class CategoryFieldService {
 
 
 
+
                     return candidate;
 
                 })
@@ -586,6 +618,46 @@ public class CategoryFieldService {
         job.setActive(false);
 
         jobRepository.save(job);
+
+    }
+
+    @Transactional
+    public void updateProfileStatus(ProfileStatusDTO dto) {
+
+        switch (dto.getRole()) {
+
+            case "role_job_seeker" -> {
+                JobSeekerProfile profile = jobSeekerProfileRepository
+                                .findByUserDetailsUserId(dto.getUserId()
+                                ).orElseThrow();
+
+                profile.setActive(dto.getActive());
+                jobSeekerProfileRepository.save(profile);
+            }
+
+            case "role_teacher" -> {
+
+                TeacherProfile profile = teacherProfileRepository
+                                .findByUserDetails_UserId(dto.getUserId())
+                                .orElseThrow();
+
+                profile.setActive(dto.getActive());
+
+                teacherProfileRepository.save(profile);
+            }
+
+            case "role_student" -> {
+
+                StudentProfile profile = studentProfileRepository
+                                .findByUserDetails_UserId(dto.getUserId())
+                                .orElseThrow();
+
+                profile.setActive(dto.getActive());
+
+                studentProfileRepository.save(profile);
+            }
+
+        }
 
     }
 

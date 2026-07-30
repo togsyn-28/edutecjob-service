@@ -313,4 +313,20 @@ public class UserController {
         );
     }
 
+    @PutMapping("/delete-account/{userId}")
+    public ResponseEntity<?> deleteAccount(
+            @PathVariable String userId) {
+
+        userService.deleteAccount(
+                userId
+        );
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "message",
+                        "Account Deleted Successfully"
+                )
+        );
+    }
+
 }

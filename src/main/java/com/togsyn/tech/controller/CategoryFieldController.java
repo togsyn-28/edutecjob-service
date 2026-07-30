@@ -3,6 +3,7 @@ package com.togsyn.tech.controller;
 import com.togsyn.tech.dto.JobDTO;
 import com.togsyn.tech.dto.JobDynamicRequirementDTO;
 import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
+import com.togsyn.tech.dto.ProfileStatusDTO;
 import com.togsyn.tech.entity.CategoryField;
 import com.togsyn.tech.service.CategoryFieldService;
 import org.springframework.http.ResponseEntity;
@@ -215,6 +216,22 @@ public class CategoryFieldController {
                 Map.of(
                         "message",
                         "Job Deactivated Successfully"
+                )
+        );
+
+    }
+
+    @PutMapping("/profile/status")
+    public ResponseEntity<?> updateProfileStatus(
+            @RequestBody ProfileStatusDTO dto) {
+
+        categoryFieldService
+                .updateProfileStatus(dto);
+
+        return ResponseEntity.ok(
+                Map.of(
+                        "message",
+                        "Profile Status Updated Successfully"
                 )
         );
 
