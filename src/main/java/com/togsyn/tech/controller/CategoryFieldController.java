@@ -1,9 +1,6 @@
 package com.togsyn.tech.controller;
 
-import com.togsyn.tech.dto.JobDTO;
-import com.togsyn.tech.dto.JobDynamicRequirementDTO;
-import com.togsyn.tech.dto.JobSeekerDynamicDataDTO;
-import com.togsyn.tech.dto.ProfileStatusDTO;
+import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.CategoryField;
 import com.togsyn.tech.service.CategoryFieldService;
 import org.springframework.http.ResponseEntity;
@@ -163,9 +160,24 @@ public class CategoryFieldController {
 
     }
     @GetMapping("/matching-candidates")
-    public ResponseEntity<?> getMatchingCandidates() {
+    public ResponseEntity<?> getMatchingCandidates(
 
-        return ResponseEntity.ok(categoryFieldService.getMatchingCandidates());
+            @RequestParam(required = false)
+            String skill,
+
+            @RequestParam(required = false)
+            String location,
+
+            @RequestParam(required = false)
+            String experience) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getMatchingCandidates(
+                        skill,
+                        location,
+                        experience
+                )
+        );
 
     }
 
@@ -312,6 +324,56 @@ public class CategoryFieldController {
 
         );
     }
+
+    @GetMapping("/all-jobs")
+    public ResponseEntity<?> getAllJobs(
+
+            @RequestParam(required = false)
+            String searchText,
+
+            @RequestParam(required = false)
+            String location,
+
+            @RequestParam(required = false)
+            String employmentType,
+
+            @RequestParam(defaultValue = "0")
+            int page,
+
+            @RequestParam(defaultValue = "10")
+            int size) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getAllJobs(
+                        searchText,
+                        location,
+                        employmentType,
+                        page,
+                        size
+                )
+        );
+    }
+
+    @PostMapping("/save-job")
+    public ResponseEntity<?> saveJob(
+            @RequestBody SaveJobDTO dto) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.saveJob(dto)
+        );
+
+    }
+
+    @GetMapping("/saved-jobs/{userId}")
+    public ResponseEntity<?> getSavedJobs(
+            @PathVariable String userId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getSavedJobs(userId)
+        );
+
+    }
+
 
 
 }

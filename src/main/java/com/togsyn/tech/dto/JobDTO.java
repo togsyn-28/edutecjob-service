@@ -42,4 +42,7 @@ public class JobDTO {
     private Integer openings;
 
     private Long noticePeriodId;
+
+    private String source;
+    private String applyUrl;
 }

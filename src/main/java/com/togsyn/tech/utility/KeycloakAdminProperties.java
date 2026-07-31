@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Data
 public class KeycloakAdminProperties {
 
-    private String serverUrl;
+    private String baseUrl;
     private String targetRealm;
     private Admin admin = new Admin();
 

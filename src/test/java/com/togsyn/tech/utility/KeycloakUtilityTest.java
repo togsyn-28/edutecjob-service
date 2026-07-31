@@ -34,7 +34,7 @@ class KeycloakUtilityTest {
     @BeforeEach
     void setUp() {
         properties = new KeycloakAdminProperties();
-        properties.setServerUrl("http://localhost:8080/auth");
+        properties.setBaseUrl("http://localhost:8080/auth");
         properties.setTargetRealm("togsyn");
 
         KeycloakAdminProperties.Admin admin = new KeycloakAdminProperties.Admin();

@@ -21,6 +21,9 @@ public class KeycloakService {
     @Value("${keycloak.admin.realm}")
     private String realm;
 
+    @Value("${keycloak.target-realm}")
+    private String targetRealm;
+
     private final KeycloakUtility keycloakUtility;
 
     private final RestTemplate restTemplate;
@@ -98,5 +101,40 @@ public class KeycloakService {
                         "/execute-actions-email",
                 emailEntity);
 
+    }
+
+    public void deleteUserFromKeycloak(
+            String userId) {
+
+        String token =
+                keycloakUtility.getAdminToken();
+
+        HttpHeaders headers =
+                new HttpHeaders();
+
+        headers.setBearerAuth(token);
+
+        HttpEntity<?> request =
+                new HttpEntity<>(headers);
+
+        System.out.println(
+                "DELETE URL = "
+                        + keycloakUrl
+                        + "/admin/realms/"
+                        + targetRealm
+                        + "/users/"
+                        + userId
+        );
+
+        restTemplate.exchange(
+                keycloakUrl +
+                        "/admin/realms/" +
+                        targetRealm +
+                        "/users/" +
+                        userId,
+                HttpMethod.DELETE,
+                request,
+                Void.class
+        );
     }
 }

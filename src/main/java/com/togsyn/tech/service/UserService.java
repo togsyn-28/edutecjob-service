@@ -659,11 +659,11 @@ public class UserService {
 
             throw new UserNotFoundException("User not found");
         }
-        if (Boolean.TRUE.equals(
-                user.getDeleted())) {
+        if (Boolean.TRUE.equals(user.getDeleted())) {
+            System.out.println("ACCOUNT DELETED BLOCK HIT");
 
             throw new RuntimeException(
-                    "Account has been deleted"
+                    "ACCOUNT_DELETED"
             );
         }
 
@@ -1384,25 +1384,31 @@ public class UserService {
         userNotificationRepository.save(notification);
     }
     @Transactional
-    public void deleteAccount(String userId) {
+    public void deleteAccount(
+            String userId) {
 
-        UserDetails user = userDetailsRepository
-                        .findByUserId(userId);
-        if (Boolean.TRUE.equals(user.getDeleted())) {
+        try {
+
+            keycloakService
+                    .deleteUserFromKeycloak(
+                            userId
+                    );
+
+            UserDetails user =
+                    userDetailsRepository
+                            .findByUserId(userId);
+
+            user.setDeleted(true);
+            user.setActive(false);
+
+            userDetailsRepository.save(user);
+
+        } catch (Exception e) {
 
             throw new RuntimeException(
-                    "Account has been deleted"
+                    "Failed to delete user from Keycloak",
+                    e
             );
         }
-
-        if (user == null) {
-            throw new RuntimeException("User not found");
-        }
-
-        user.setDeleted(true);
-
-        user.setActive(false);
-
-        userDetailsRepository.save(user);
     }
 }

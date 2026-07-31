@@ -13,6 +13,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static java.util.Locale.filter;
+
 @Service
 public class CategoryFieldService {
 
@@ -63,6 +65,15 @@ public class CategoryFieldService {
 
     @Autowired
     private StudentProfileRepository studentProfileRepository;
+
+    @Autowired
+    private UserDetailsRepository userDetailsRepository;
+
+    @Autowired
+    private AdzunaService adzunaService;
+
+    @Autowired
+    private SavedJobRepository savedJobRepository;
 
 
 
@@ -433,8 +444,12 @@ public class CategoryFieldService {
 
 
 
-    public List<Map<String, Object>>
-    getMatchingCandidates() {
+    public List<Map<String, Object>> getMatchingCandidates(
+            String skill,
+            String location,
+            String experience,
+            int page,
+            int size){
 
         Job latestJob = jobRepository.findTopByOrderByCreatedAtDesc();
 
@@ -567,19 +582,49 @@ public class CategoryFieldService {
                                                     .getUserId()
                                     )
                                     .isEmpty();
-
                     candidate.put(
                             "applied",
                             applied
                     );
 
-
-
-
                     return candidate;
 
                 })
+
+                .filter(candidate ->
+
+                        skill == null
+                                || skill.isBlank()
+                                || ((List<String>) candidate.get("skills"))
+                                .stream()
+                                .anyMatch(s ->
+                                        s.toLowerCase()
+                                                .contains(
+                                                        skill.toLowerCase()
+                                                )
+                                )
+
+                )
+
+                .filter(candidate ->
+
+                        location == null
+                                || location.isBlank()
+                                || String.valueOf(
+                                        candidate.get("currentLocation")
+                                )
+                                .toLowerCase()
+                                .contains(
+                                        location.toLowerCase()
+                                )
+
+                )
+
                 .toList();
+
+
+
+
     }
 
     public List<JobApplication>
@@ -657,6 +702,17 @@ public class CategoryFieldService {
                 studentProfileRepository.save(profile);
             }
 
+            case "role_recruiter" -> {
+
+                UserDetails user =
+                        userDetailsRepository
+                                .findByUserId(dto.getUserId());
+
+                user.setActive(dto.getActive());
+
+                userDetailsRepository.save(user);
+            }
+
         }
 
     }
@@ -700,7 +756,199 @@ public class CategoryFieldService {
 
     }
 
+    public List<JobSearchResponseDTO> getAllJobs(
+            String searchText,
+            String location,
+            String employmentType,
+            int page,
+            int size) {
 
+        List<JobSearchResponseDTO> result =
+                new ArrayList<>();
 
+        // Local Jobs
+
+        List<JobSearchResponseDTO> localJobs =
+                jobRepository.findAllByOrderByCreatedAtDesc()
+                        .stream()
+                        .map(this::convertToResponse)
+                        .toList();
+
+        result.addAll(localJobs);
+
+        // Adzuna Jobs
+
+        List<JobSearchResponseDTO> adzunaJobs =
+                adzunaService.getJobs(
+
+                        searchText != null
+                                && !searchText.isBlank()
+                                ? searchText
+                                : "jobs",
+
+                        location != null
+                                && !location.isBlank()
+                                ? location
+                                : "India"
+                );
+
+        result.addAll(adzunaJobs);
+
+        // Search Filters
+
+        result = result.stream()
+
+                .filter(job ->
+
+                        searchText == null
+                                || searchText.isBlank()
+                                || (job.getTitle() != null
+                                && job.getTitle()
+                                .toLowerCase()
+                                .contains(
+                                        searchText.toLowerCase()
+                                ))
+
+                )
+
+                .filter(job ->
+
+                        location == null
+                                || location.isBlank()
+                                || (job.getLocation() != null
+                                && job.getLocation()
+                                .toLowerCase()
+                                .contains(
+                                        location.toLowerCase()
+                                ))
+
+                )
+
+                .filter(job ->
+
+                        employmentType == null
+                                || employmentType.isBlank()
+                                || (job.getEmploymentType() != null
+                                && job.getEmploymentType()
+                                .equalsIgnoreCase(
+                                        employmentType
+                                ))
+
+                )
+
+                .toList();
+
+        // Keep EduTecJob jobs first
+        result = new ArrayList<>(result);
+        result.sort(
+                (a, b) -> Boolean.compare(
+                        a.getExternalJob(),
+                        b.getExternalJob()
+                )
+        );
+
+        // Pagination
+
+        int start = page * size;
+
+        if (start >= result.size()) {
+
+            return List.of();
+
+        }
+
+        int end = Math.min(
+                start + size,
+                result.size()
+        );
+
+        return result.subList(
+                start,
+                end
+        );
+    }
+
+    private JobSearchResponseDTO convertToResponse(
+            Job job) {
+
+        JobSearchResponseDTO dto = new JobSearchResponseDTO();
+
+        dto.setJobId(String.valueOf(job.getId()));
+
+        dto.setTitle(job.getTitle());
+
+        dto.setLocation(job.getLocation());
+
+        dto.setDescription(job.getDescription());
+
+        Company company = companyRepository
+                        .findById(job.getCompanyId())
+                        .orElse(null);
+        dto.setCompanyName(company != null
+                        ? company.getCompanyName()
+                        : null
+        );
+
+        dto.setMinSalary(job.getMinSalary());
+
+        dto.setMaxSalary(job.getMaxSalary());
+
+        dto.setEmploymentType(job.getEmploymentType());
+
+        dto.setCreatedAt(job.getCreatedAt());
+
+        dto.setSource("EDUTECJOB");
+
+        dto.setExternalJob(false);
+
+        return dto;
+    }
+
+    @Transactional
+    public String saveJob(SaveJobDTO dto) {
+
+        boolean alreadySaved = savedJobRepository
+                        .existsByUserIdAndJobId(
+                                dto.getUserId(),
+                                dto.getJobId()
+                        );
+
+        if (alreadySaved) {
+
+            return "Job Already Saved";
+
+        }
+
+        SavedJob job = new SavedJob();
+
+        job.setUserId(dto.getUserId());
+
+        job.setJobId(dto.getJobId());
+
+        job.setExternalJob(dto.getExternalJob());
+
+        job.setTitle(dto.getTitle());
+
+        job.setCompanyName(dto.getCompanyName());
+
+        job.setLocation(dto.getLocation());
+
+        job.setApplyUrl(dto.getApplyUrl());
+
+        job.setSavedAt(LocalDateTime.now());
+
+        savedJobRepository.save(job);
+
+        return "Job Saved Successfully";
+    }
+
+    public List<SavedJob> getSavedJobs(
+            String userId) {
+
+        return savedJobRepository
+                .findByUserId(userId);
 
     }
+
+
+}

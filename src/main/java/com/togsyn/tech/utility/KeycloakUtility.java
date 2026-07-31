@@ -60,9 +60,13 @@ public class KeycloakUtility {
     }
 
     private String fetchNewAdminToken() {
-        String tokenUrl = properties.getServerUrl()
+        String tokenUrl = properties.getBaseUrl()
                 + "/realms/" + properties.getAdmin().getRealm()
                 + "/protocol/openid-connect/token";
+        System.out.println(
+                "SERVER URL = "
+                        + properties.getBaseUrl()
+        );
 
 
 
@@ -116,7 +120,7 @@ public class KeycloakUtility {
 
         String userId = findUserIdByEmail(email);
 
-        String actionsUrl = properties.getServerUrl()
+        String actionsUrl = properties.getBaseUrl()
                 + "/admin/realms/" + properties.getTargetRealm()
                 + "/users/" + userId + "/execute-actions-email";
 
@@ -135,7 +139,7 @@ public class KeycloakUtility {
 
     private String findUserIdByEmail(String email) {
         String usersUrl = UriComponentsBuilder
-                .fromUriString(properties.getServerUrl()
+                .fromUriString(properties.getBaseUrl()
                         + "/admin/realms/" + properties.getTargetRealm() + "/users")
                 .queryParam("email", email)
                 .queryParam("exact", true) // avoid partial/substring matches
