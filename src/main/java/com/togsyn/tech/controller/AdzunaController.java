@@ -24,11 +24,13 @@ public class AdzunaController {
     public ResponseEntity<List<JobSearchResponseDTO>>
     searchJobs(
             @RequestParam String keyword,
-            @RequestParam String location) {
+            @RequestParam String location,
+            @RequestParam(required = false) String category) {
 
         return ResponseEntity.ok(
                 adzunaService.getJobs(
                         keyword,
-                        location));
+                        location,
+                        category));
     }
 }

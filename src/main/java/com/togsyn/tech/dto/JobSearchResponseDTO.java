@@ -22,9 +22,15 @@ public class JobSearchResponseDTO {
 
     private BigDecimal maxSalary;
 
+    private Integer minExperience;
+
+    private Integer maxExperience;
+
     private String employmentType;
 
     private LocalDateTime createdAt;
+
+    private String workMode;
 
     private String source;
 

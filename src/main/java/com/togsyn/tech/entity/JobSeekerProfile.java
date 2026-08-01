@@ -59,4 +59,6 @@ public class JobSeekerProfile {
 
     private String collegeNameOrSchool;
 
+    private LocalDateTime profileUpdatedAt;
+
 }

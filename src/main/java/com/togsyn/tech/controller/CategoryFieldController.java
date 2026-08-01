@@ -163,19 +163,37 @@ public class CategoryFieldController {
     public ResponseEntity<?> getMatchingCandidates(
 
             @RequestParam(required = false)
-            String skill,
+            List<String> skills,
 
             @RequestParam(required = false)
-            String location,
+            List<String> locations,
+
+           @RequestParam(required = false)
+           String experienceRange,
 
             @RequestParam(required = false)
-            String experience) {
+            String profileUpdated,
+
+            @RequestParam(required = false)
+            Long noticePeriodId,
+
+            @RequestParam(defaultValue = "0")
+            int page,
+
+            @RequestParam(defaultValue = "10")
+            int size
+
+    ) {
 
         return ResponseEntity.ok(
                 categoryFieldService.getMatchingCandidates(
-                        skill,
-                        location,
-                        experience
+                        skills,
+                        locations,
+                        experienceRange,
+                        profileUpdated,
+                        noticePeriodId,
+                        page,
+                        size
                 )
         );
 
@@ -332,10 +350,31 @@ public class CategoryFieldController {
             String searchText,
 
             @RequestParam(required = false)
-            String location,
+            List<String> locations,
 
             @RequestParam(required = false)
             String employmentType,
+
+            @RequestParam(required = false)
+            List<String> skills,
+
+            @RequestParam(required = false)
+            String experienceRange,
+
+            @RequestParam(required = false)
+            String postedDate,
+
+            @RequestParam(required = false)
+            String salaryRange,
+
+            @RequestParam(required = false)
+            String workMode,
+
+            @RequestParam(required = false)
+            Long categoryId,
+
+            @RequestParam(required = false)
+            String userId,
 
             @RequestParam(defaultValue = "0")
             int page,
@@ -346,8 +385,15 @@ public class CategoryFieldController {
         return ResponseEntity.ok(
                 categoryFieldService.getAllJobs(
                         searchText,
-                        location,
+                        locations,
                         employmentType,
+                        skills,
+                        experienceRange,
+                        postedDate,
+                        salaryRange,
+                        workMode,
+                        categoryId,
+                        userId,
                         page,
                         size
                 )

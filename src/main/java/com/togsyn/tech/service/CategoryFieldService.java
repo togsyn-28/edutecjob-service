@@ -7,6 +7,7 @@ import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -74,6 +75,9 @@ public class CategoryFieldService {
 
     @Autowired
     private SavedJobRepository savedJobRepository;
+
+    @Autowired
+    private SkillRepository skillRepository;
 
 
 
@@ -255,7 +259,7 @@ public class CategoryFieldService {
             Long jobId) {
 
         List<JobDynamicRequirement> data = jobDynamicRequirementRepository
-                        .findByJobId(jobId);
+                .findByJobId(jobId);
 
         Map<String, Object> result = new HashMap<>();
 
@@ -367,10 +371,10 @@ public class CategoryFieldService {
                         .orElseThrow();
 
         boolean alreadyApplied = jobApplicationRepository
-                        .existsByJobIdAndJobSeekerProfile_Id(
-                                job.getId(),
-                                profile.getId()
-                        );
+                .existsByJobIdAndJobSeekerProfile_Id(
+                        job.getId(),
+                        profile.getId()
+                );
 
         if (alreadyApplied) {
 
@@ -445,18 +449,47 @@ public class CategoryFieldService {
 
 
     public List<Map<String, Object>> getMatchingCandidates(
-            String skill,
-            String location,
-            String experience,
+            List<String> skills,
+            List<String> locations,
+            String experienceRange,
+            String profileUpdated,
+            Long noticePeriodId,
             int page,
             int size){
+
+        final Integer filterMinExperience;
+        final Integer filterMaxExperience;
+
+        if (experienceRange != null
+                && !experienceRange.isBlank()) {
+
+            String[] range =
+                    experienceRange.split("-");
+
+            filterMinExperience =
+                    Integer.parseInt(
+                            range[0]
+                    );
+
+            filterMaxExperience =
+                    Integer.parseInt(
+                            range[1]
+                    );
+
+        } else {
+
+            filterMinExperience = null;
+
+            filterMaxExperience = null;
+
+        }
 
         Job latestJob = jobRepository.findTopByOrderByCreatedAtDesc();
 
         Long categoryId = latestJob.getCategoryId();
 
         List<JobSeekerProfile> candidates = jobSeekerProfileRepository
-                        .findBySkillIdAndActiveTrue(categoryId);
+                .findBySkillIdAndActiveTrue(categoryId);
 
         return candidates.stream()
                 .filter(profile -> !Boolean.TRUE.equals(profile.getUserDetails()
@@ -503,13 +536,27 @@ public class CategoryFieldService {
                     List<String> skillNames =
                             new ArrayList<>();
 
+                    Long candidateNoticePeriodId = null;
+
+
                     for (JobSeekerDynamicData data : dynamicData) {
+                        if ("noticePeriod".equalsIgnoreCase(
+                                data.getFieldKey())) {
+
+                            candidateNoticePeriodId =
+                                    Long.parseLong(
+                                            data.getFieldValue()
+                                    );
+                        }
 
                         System.out.println(
                                 data.getFieldKey()
                                         + " = "
                                         + data.getFieldValue()
                         );
+
+
+
 
                         if ("skills".equalsIgnoreCase(
                                 data.getFieldKey())) {
@@ -572,6 +619,21 @@ public class CategoryFieldService {
                     );
 
                     candidate.put(
+                            "yearsOfExperience",
+                            profile.getYearsOfExperience()
+                    );
+
+                    candidate.put(
+                            "profileUpdatedAt",
+                            profile.getProfileUpdatedAt()
+                    );
+
+                    candidate.put(
+                            "noticePeriodId",
+                            candidateNoticePeriodId
+                    );
+
+                    candidate.put(
                             "skills",
                             skillNames
                     );
@@ -593,30 +655,120 @@ public class CategoryFieldService {
 
                 .filter(candidate ->
 
-                        skill == null
-                                || skill.isBlank()
+                        skills == null
+                                || skills.isEmpty()
                                 || ((List<String>) candidate.get("skills"))
                                 .stream()
                                 .anyMatch(s ->
-                                        s.toLowerCase()
-                                                .contains(
-                                                        skill.toLowerCase()
-                                                )
+                                        skills.stream().anyMatch(requested ->
+                                                requested != null
+                                                        && !requested.isBlank()
+                                                        && s.toLowerCase()
+                                                        .contains(requested.toLowerCase())
+                                        )
                                 )
 
                 )
 
                 .filter(candidate ->
 
-                        location == null
-                                || location.isBlank()
-                                || String.valueOf(
-                                        candidate.get("currentLocation")
+                        locations == null
+                                || locations.isEmpty()
+                                || locations.stream().anyMatch(requested ->
+                                requested != null
+                                        && !requested.isBlank()
+                                        && String.valueOf(
+                                                candidate.get("currentLocation")
+                                        )
+                                        .toLowerCase()
+                                        .contains(requested.toLowerCase())
+                        )
+
+                )
+
+                .filter(candidate -> {
+
+                    Integer yearsOfExperience =
+                            (Integer) candidate.get("yearsOfExperience");
+
+                    if (filterMinExperience != null) {
+
+                        if (yearsOfExperience == null
+                                || yearsOfExperience < filterMinExperience) {
+                            return false;
+                        }
+                    }
+
+                    if (filterMaxExperience != null) {
+
+                        if (yearsOfExperience == null
+                                || yearsOfExperience > filterMaxExperience) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                })
+
+                .filter(candidate -> {
+
+                    if (profileUpdated == null
+                            || profileUpdated.isBlank()) {
+
+                        return true;
+                    }
+
+                    LocalDateTime updatedAt =
+                            (LocalDateTime) candidate.get(
+                                    "profileUpdatedAt"
+                            );
+
+                    if (updatedAt == null) {
+
+                        return false;
+                    }
+
+                    LocalDateTime now =
+                            LocalDateTime.now();
+
+                    return switch (profileUpdated) {
+
+                        case "TODAY" ->
+                                updatedAt.toLocalDate()
+                                        .equals(
+                                                now.toLocalDate()
+                                        );
+
+                        case "LAST_7_DAYS" ->
+                                updatedAt.isAfter(
+                                        now.minusDays(7)
+                                );
+
+                        case "LAST_30_DAYS" ->
+                                updatedAt.isAfter(
+                                        now.minusDays(30)
+                                );
+
+                        case "LAST_90_DAYS" ->
+                                updatedAt.isAfter(
+                                        now.minusDays(90)
+                                );
+
+                        default -> true;
+                    };
+
+                })
+                .filter(candidate ->
+
+                        noticePeriodId == null
+
+                                || noticePeriodId.equals(
+
+                                candidate.get(
+                                        "noticePeriodId"
                                 )
-                                .toLowerCase()
-                                .contains(
-                                        location.toLowerCase()
-                                )
+
+                        )
 
                 )
 
@@ -673,8 +825,8 @@ public class CategoryFieldService {
 
             case "role_job_seeker" -> {
                 JobSeekerProfile profile = jobSeekerProfileRepository
-                                .findByUserDetailsUserId(dto.getUserId()
-                                ).orElseThrow();
+                        .findByUserDetailsUserId(dto.getUserId()
+                        ).orElseThrow();
 
                 profile.setActive(dto.getActive());
                 jobSeekerProfileRepository.save(profile);
@@ -683,8 +835,8 @@ public class CategoryFieldService {
             case "role_teacher" -> {
 
                 TeacherProfile profile = teacherProfileRepository
-                                .findByUserDetails_UserId(dto.getUserId())
-                                .orElseThrow();
+                        .findByUserDetails_UserId(dto.getUserId())
+                        .orElseThrow();
 
                 profile.setActive(dto.getActive());
 
@@ -694,8 +846,8 @@ public class CategoryFieldService {
             case "role_student" -> {
 
                 StudentProfile profile = studentProfileRepository
-                                .findByUserDetails_UserId(dto.getUserId())
-                                .orElseThrow();
+                        .findByUserDetails_UserId(dto.getUserId())
+                        .orElseThrow();
 
                 profile.setActive(dto.getActive());
 
@@ -733,7 +885,7 @@ public class CategoryFieldService {
     }
 
     public List<VehicleType> getVehicleTypes(){
-         return  vehicleTypeRepository.findAll();
+        return  vehicleTypeRepository.findAll();
     }
 
     public List<MedicalQualification> getMedicalQualifications() {
@@ -758,25 +910,119 @@ public class CategoryFieldService {
 
     public List<JobSearchResponseDTO> getAllJobs(
             String searchText,
-            String location,
+            List<String> locations,
             String employmentType,
+            List<String> skills,
+            String experienceRange,
+            String postedDate,
+            String salaryRange,
+            String workMode,
+            Long categoryId,
+            String userId,
             int page,
             int size) {
+
+        final BigDecimal filterMinSalary;
+        final BigDecimal filterMaxSalary;
+
+        if (salaryRange != null
+                && !salaryRange.isBlank()) {
+
+            String[] range =
+                    salaryRange.split("-");
+
+            filterMinSalary =
+                    new BigDecimal(range[0]);
+
+            filterMaxSalary =
+                    new BigDecimal(range[1]);
+
+        } else {
+
+            filterMinSalary = null;
+
+            filterMaxSalary = null;
+        }
+
+        final Integer filterMinExperience;
+        final Integer filterMaxExperience;
+
+        if (experienceRange != null
+                && !experienceRange.isBlank()) {
+
+            String[] range =
+                    experienceRange.split("-");
+
+            filterMinExperience =
+                    Integer.parseInt(
+                            range[0]
+                    );
+
+            filterMaxExperience =
+                    Integer.parseInt(
+                            range[1]
+                    );
+
+        } else {
+
+            filterMinExperience = null;
+
+            filterMaxExperience = null;
+
+        }
+
+
+
+
+        Long resolvedCategoryId = categoryId;
+
+        if (resolvedCategoryId == null && userId != null && !userId.isBlank()) {
+
+            resolvedCategoryId = jobSeekerProfileRepository
+                    .findByUserDetailsUserId(userId)
+                    .map(JobSeekerProfile::getSkillId)
+                    .orElse(null);
+        }
+
+        String categoryTag = null;
+
+        if (resolvedCategoryId != null) {
+
+            String skillName = skillRepository
+                    .findById(resolvedCategoryId)
+                    .map(Skill::getSkillName)
+                    .orElse(null);
+
+            categoryTag = adzunaService.resolveCategoryTag(skillName);
+        }
+
+        final Long categoryFilterId = resolvedCategoryId;
 
         List<JobSearchResponseDTO> result =
                 new ArrayList<>();
 
-        // Local Jobs
+        // Local Jobs - restricted to the user's associated category
+        // (this is priority #1: our own DB jobs come first)
 
         List<JobSearchResponseDTO> localJobs =
                 jobRepository.findAllByOrderByCreatedAtDesc()
                         .stream()
+                        .filter(job ->
+                                categoryFilterId == null
+                                        || categoryFilterId.equals(job.getCategoryId())
+                        )
                         .map(this::convertToResponse)
                         .toList();
 
         result.addAll(localJobs);
 
-        // Adzuna Jobs
+        // Adzuna Jobs - restricted to the matching Adzuna category tag
+        // (this is priority #2: external jobs are appended after ours)
+
+        String firstLocation =
+                locations != null && !locations.isEmpty()
+                        ? locations.get(0)
+                        : null;
 
         List<JobSearchResponseDTO> adzunaJobs =
                 adzunaService.getJobs(
@@ -786,10 +1032,12 @@ public class CategoryFieldService {
                                 ? searchText
                                 : "jobs",
 
-                        location != null
-                                && !location.isBlank()
-                                ? location
-                                : "India"
+                        firstLocation != null
+                                && !firstLocation.isBlank()
+                                ? firstLocation
+                                : "India",
+
+                        categoryTag
                 );
 
         result.addAll(adzunaJobs);
@@ -813,14 +1061,16 @@ public class CategoryFieldService {
 
                 .filter(job ->
 
-                        location == null
-                                || location.isBlank()
-                                || (job.getLocation() != null
-                                && job.getLocation()
-                                .toLowerCase()
-                                .contains(
-                                        location.toLowerCase()
-                                ))
+                        locations == null
+                                || locations.isEmpty()
+                                || locations.stream().anyMatch(requested ->
+                                requested != null
+                                        && !requested.isBlank()
+                                        && job.getLocation() != null
+                                        && job.getLocation()
+                                        .toLowerCase()
+                                        .contains(requested.toLowerCase())
+                        )
 
                 )
 
@@ -835,6 +1085,148 @@ public class CategoryFieldService {
                                 ))
 
                 )
+
+                /*
+                 * Skill and experience data only exists for EduTecJob's own
+                 * postings, not for jobs pulled in from Adzuna. So external
+                 * jobs are left untouched by these two filters rather than
+                 * being dropped for lack of data.
+                 */
+                .filter(job ->
+
+                        skills == null
+                                || skills.isEmpty()
+                                || (!Boolean.TRUE.equals(
+                                job.getExternalJob()
+                        ) && getJobSkillNames(
+                                Long.valueOf(job.getJobId())
+                        ).stream().anyMatch(skillName ->
+                                skills.stream()
+                                        .anyMatch(requested ->
+                                                requested != null
+                                                        && !requested.isBlank()
+                                                        && skillName
+                                                        .toLowerCase()
+                                                        .contains(requested.toLowerCase())
+                                        ))))
+
+                .filter(job ->
+
+                        Boolean.TRUE.equals(job.getExternalJob())
+                                || (filterMinExperience == null
+                                && filterMaxExperience == null)
+                                || (
+                                (filterMinExperience == null
+                                        || job.getMaxExperience() == null
+                                        || job.getMaxExperience() >= filterMinExperience)
+
+                                        &&
+
+                                        (filterMaxExperience == null
+                                                || job.getMinExperience() == null
+                                                || job.getMinExperience() <= filterMaxExperience)
+                        )
+
+                )
+                .filter(job -> {
+
+                    if (postedDate == null
+                            || postedDate.isBlank()) {
+
+                        return true;
+                    }
+
+                    if (job.getCreatedAt() == null) {
+
+                        return false;
+                    }
+
+                    LocalDateTime now =
+                            LocalDateTime.now();
+
+                    return switch (postedDate) {
+
+                        case "TODAY" ->
+                                job.getCreatedAt()
+                                        .toLocalDate()
+                                        .equals(
+                                                now.toLocalDate()
+                                        );
+
+                        case "LAST_7_DAYS" ->
+                                job.getCreatedAt()
+                                        .isAfter(
+                                                now.minusDays(7)
+                                        );
+
+                        case "LAST_30_DAYS" ->
+                                job.getCreatedAt()
+                                        .isAfter(
+                                                now.minusDays(30)
+                                        );
+
+                        default -> true;
+                    };
+
+                })
+
+                .filter(job -> {
+
+                    if (filterMinSalary == null
+                            && filterMaxSalary == null) {
+
+                        return true;
+                    }
+
+                    BigDecimal jobMinSalary =
+                            job.getMinSalary();
+
+                    BigDecimal jobMaxSalary =
+                            job.getMaxSalary();
+
+                    if (jobMinSalary == null
+                            && jobMaxSalary == null) {
+
+                        return false;
+                    }
+
+                    if (filterMinSalary != null) {
+
+                        if (jobMaxSalary == null
+                                || jobMaxSalary.compareTo(
+                                filterMinSalary
+                        ) < 0) {
+
+                            return false;
+                        }
+                    }
+
+                    if (filterMaxSalary != null) {
+
+                        if (jobMinSalary == null
+                                || jobMinSalary.compareTo(
+                                filterMaxSalary
+                        ) > 0) {
+
+                            return false;
+                        }
+                    }
+
+                    return true;
+
+                })
+                .filter(job ->
+
+                        workMode == null
+                                || workMode.isBlank()
+                                || (job.getWorkMode() != null
+                                && job.getWorkMode()
+                                .equalsIgnoreCase(
+                                        workMode
+                                ))
+
+                )
+
 
                 .toList();
 
@@ -868,6 +1260,43 @@ public class CategoryFieldService {
         );
     }
 
+    private List<String> getJobSkillNames(Long jobId) {
+
+        List<JobDynamicRequirement> requirements =
+                jobDynamicRequirementRepository.findByJobId(jobId);
+
+        List<String> skillNames = new ArrayList<>();
+
+        for (JobDynamicRequirement requirement : requirements) {
+
+            if (!"skills".equalsIgnoreCase(requirement.getFieldKey())) {
+                continue;
+            }
+
+            String value = requirement.getFieldValue();
+
+            if (value == null || value.isBlank()) {
+                continue;
+            }
+
+            String[] ids = value.replace("[", "")
+                    .replace("]", "")
+                    .split(",");
+
+            for (String id : ids) {
+
+                if (id.trim().isEmpty() || !id.trim().matches("\\d+")) {
+                    continue;
+                }
+
+                subSkillRepository.findById(Long.parseLong(id.trim()))
+                        .ifPresent(subSkill -> skillNames.add(subSkill.getName()));
+            }
+        }
+
+        return skillNames;
+    }
+
     private JobSearchResponseDTO convertToResponse(
             Job job) {
 
@@ -882,14 +1311,18 @@ public class CategoryFieldService {
         dto.setDescription(job.getDescription());
 
         Company company = companyRepository
-                        .findById(job.getCompanyId())
-                        .orElse(null);
+                .findById(job.getCompanyId())
+                .orElse(null);
         dto.setCompanyName(company != null
-                        ? company.getCompanyName()
-                        : null
+                ? company.getCompanyName()
+                : null
         );
 
         dto.setMinSalary(job.getMinSalary());
+
+        dto.setMinExperience(job.getMinExperience());
+
+        dto.setMaxExperience(job.getMaxExperience());
 
         dto.setMaxSalary(job.getMaxSalary());
 
@@ -908,10 +1341,10 @@ public class CategoryFieldService {
     public String saveJob(SaveJobDTO dto) {
 
         boolean alreadySaved = savedJobRepository
-                        .existsByUserIdAndJobId(
-                                dto.getUserId(),
-                                dto.getJobId()
-                        );
+                .existsByUserIdAndJobId(
+                        dto.getUserId(),
+                        dto.getJobId()
+                );
 
         if (alreadySaved) {
 

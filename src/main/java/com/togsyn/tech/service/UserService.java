@@ -155,6 +155,9 @@ public class UserService {
         if (userDetails == null) {
             throw new RuntimeException("User not found");
         }
+        System.out.println(
+                "METHOD 1 CALLED"
+        );
 
 
       /*  JobSeekerProfile profile;
@@ -179,11 +182,20 @@ public class UserService {
         profile.setYearsOfExperience(dto.getYearsOfExperience());
         profile.setSkillId(dto.getCategoryId());
         profile.setResumeS3Key(dto.getResumeS3Key());
+        profile.setProfileUpdatedAt(LocalDateTime.now());
 
        String resumeUrl =
                s3Service.generatePublicLink(dto.getResumeS3Key());
 
         profile.setResumeUrl(resumeUrl);
+        if (dto.getResumeS3Key() != null
+                && !dto.getResumeS3Key().isBlank()) {
+
+            profile.setResumeUpdatedAt(
+                    LocalDateTime.now()
+            );
+
+        }
 
         profile.getJobSeekerSkill().clear();
 
@@ -232,6 +244,10 @@ public class UserService {
         profile.setYearOfPassing(
                 dto.getYearOfPassing()
         );
+        dto.setProfileUpdatedAt(
+                profile.getProfileUpdatedAt()
+        );
+
 
         jobSeekerProfileRepository.save(profile);
     }
@@ -473,6 +489,10 @@ public class UserService {
             return;
         }
 
+        System.out.println(
+                "METHOD 2 CALLED"
+        );
+
         JobSeekerProfile profile = jobSeekerProfileRepository
                 .findByUserDetails_Id(user.getId())
                 .orElse(new JobSeekerProfile());
@@ -483,6 +503,7 @@ public class UserService {
         profile.setAboutMe(dto.getAboutMe());
         profile.setResumeUrl(dto.getResumeUrl());
         profile.setYearsOfExperience(dto.getYearsOfExperience());
+        profile.setProfileUpdatedAt(LocalDateTime.now());
 
         // Remove existing skills
         profile.getJobSeekerSkill().clear();
@@ -561,6 +582,7 @@ public class UserService {
         dto.setYearsOfExperience(profile.getYearsOfExperience());
         dto.setCategoryId(profile.getSkillId());
         dto.setResumeUpdatedAt(profile.getResumeUpdatedAt());
+        dto.setProfileUpdatedAt(profile.getProfileUpdatedAt());
 
         // Educational Information
 

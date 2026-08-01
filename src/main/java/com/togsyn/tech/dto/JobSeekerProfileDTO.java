@@ -44,4 +44,7 @@ public class JobSeekerProfileDTO {
 
     private String collegeNameOrSchool;
 
+    private LocalDateTime profileUpdatedAt;
+
+
 }

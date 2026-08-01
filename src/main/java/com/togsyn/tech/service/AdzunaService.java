@@ -6,9 +6,11 @@ import com.togsyn.tech.dto.JobSearchResponseDTO;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class AdzunaService {
@@ -25,39 +27,77 @@ public class AdzunaService {
     private final RestTemplate restTemplate =
             new RestTemplate();
 
+    /*
+     * Maps EduTecJob's own category names (the `skill_name` on our
+     * `skills` table) to Adzuna's job category tags, so external jobs
+     * shown alongside our own listings are actually relevant to the
+     * category the user belongs to / is browsing, instead of a generic
+     * "jobs" keyword search.
+     *
+     * Reference: https://developer.adzuna.com/docs/categories
+     * (tags are stable across countries, confirmed against both the
+     * UK and India category listings as of 2026).
+     *
+     * NOTE: Adzuna's taxonomy has no "Government" category (closest
+     * options are Admin / Other-General, neither of which is an honest
+     * match), so "Government" is intentionally left unmapped below.
+     * When a category doesn't resolve to a tag, getAllJobs() simply
+     * skips the Adzuna category filter for that request instead of
+     * guessing — external results fall back to a plain keyword search.
+     */
+    private static final Map<String, String> CATEGORY_TAG_MAP = Map.ofEntries(
+            Map.entry("IT & Software", "it-jobs"),
+            Map.entry("Driver & Logistics", "logistics-warehouse-jobs"),
+            Map.entry("Healthcare", "healthcare-nursing-jobs"),
+            Map.entry("Education", "teaching-jobs"),
+            Map.entry("Manufacturing", "manufacturing-jobs"),
+            Map.entry("Sales & Marketing", "sales-jobs"),
+            Map.entry("Finance", "accounting-finance-jobs"),
+            Map.entry("Hospitality", "hospitality-catering-jobs")
+    );
+
+    public String resolveCategoryTag(String skillName) {
+
+        if (skillName == null) {
+            return null;
+        }
+
+        return CATEGORY_TAG_MAP.get(skillName.trim());
+    }
+
     public AdzunaResponseDTO searchJobs(
             String keyword,
-            String location) {
+            String location,
+            String categoryTag) {
 
-        String url = String.format(
-                "%s/1?app_id=%s"
-                        + "&app_key=%s"
-                        + "&what=%s"
-                        + "&where=%s"
-                        + "&max_days_old=7"
-                        + "&salary_min=80000"
-                        + "&salary_max=5000000"
-                        + "&full_time=1"
-                        + "&sort_by=date",
-                baseUrl,
-                appId,
-                appKey,
-                keyword,
-                location
-        );
+        UriComponentsBuilder builder = UriComponentsBuilder
+                .fromUriString(baseUrl + "/1")
+                .queryParam("app_id", appId)
+                .queryParam("app_key", appKey)
+                .queryParam("what", keyword)
+                .queryParam("where", location)
+                .queryParam("max_days_old", 7)
+                .queryParam("salary_min", 80000)
+                .queryParam("salary_max", 5000000)
+                .queryParam("full_time", 1)
+                .queryParam("sort_by", "date");
 
+        if (categoryTag != null && !categoryTag.isBlank()) {
+            builder.queryParam("category", categoryTag);
+        }
 
         return restTemplate.getForObject(
-                url,
+                builder.build().toUri(),
                 AdzunaResponseDTO.class
         );
     }
     public List<JobSearchResponseDTO> getJobs(
             String keyword,
-            String location) {
+            String location,
+            String categoryTag) {
 
         AdzunaResponseDTO response =
-                searchJobs(keyword, location);
+                searchJobs(keyword, location, categoryTag);
 
         if (response == null ||
                 response.getResults() == null) {
