@@ -69,13 +69,16 @@ public class KeycloakUtility {
         );
 
 
-
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
 
         MultiValueMap<String, String> body = new LinkedMultiValueMap<>();
         boolean hasClientSecret = properties.getAdmin().getClientSecret() != null
                 && !properties.getAdmin().getClientSecret().isBlank();
+
+        log.info("Client Secret Present = {}", hasClientSecret);
+        log.info("Client Id = {}", properties.getAdmin().getClientId());
+        log.info("Admin Username = {}", properties.getAdmin().getUsername());
 
         if (hasClientSecret) {
             // Preferred: service-account client via client_credentials grant

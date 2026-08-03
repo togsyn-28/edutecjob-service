@@ -2,34 +2,33 @@ package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.SignupRequestDTO;
 import com.togsyn.tech.entity.Country;
-import com.togsyn.tech.entity.UserRole;
-import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.entity.Role;
+import com.togsyn.tech.entity.UserDetails;
+import com.togsyn.tech.entity.UserRole;
+import com.togsyn.tech.exception.CountryNotFoundException;
+import com.togsyn.tech.exception.KeycloakProvisioningException;
+import com.togsyn.tech.exception.RoleNotFoundException;
 import com.togsyn.tech.exception.UserAlreadyExistsException;
 import com.togsyn.tech.repo.CountryRepository;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
+import com.togsyn.tech.utility.KeycloakUtility;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.*;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import com.togsyn.tech.utility.KeycloakUtility;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
-
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.web.client.RestTemplate;
-import org.springframework.http.ResponseEntity;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
-@Transactional
 public class SignUpService {
 
     private final UserDetailsRepository userDetailsRepository;
@@ -43,95 +42,94 @@ public class SignUpService {
     @Value("${keycloak.base-url}")
     private String keycloakBaseUrl;
 
-    @Value("${keycloak.admin.realm}")
-    private String realm;
+    @Value("${keycloak.target-realm}")
+    private String targetRealm;
 
+    /**
+     * NOTE: intentionally NOT @Transactional at the method level.
+     * The Keycloak call is an external side effect that a DB rollback
+     * cannot undo — so instead of relying on transactional rollback,
+     * we manually compensate (delete the Keycloak user) if the local
+     * DB save fails after Keycloak succeeds. See compensateKeycloakUser().
+     */
     public void signup(SignupRequestDTO request) {
 
-        log.info("SIGNUP API HIT");
-        log.info("Signup request received for email: {}", request.getEmail());
-        log.info("Roles received: {}", request.getRole());
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+        request.setEmail(normalizedEmail);
 
-        validateUser(request.getEmail());
+        log.info("Signup requested for email: {}", maskEmail(normalizedEmail));
 
-        UserDetails user = buildUser(request);
+        // Fail fast on things Bean Validation can't check (relational lookups)
+        validateUserDoesNotExist(normalizedEmail);
 
+        Country country = countryRepository.findById(request.getMobileCountryId())
+                .orElseThrow(() -> new CountryNotFoundException("Selected country is invalid"));
+
+        List<Role> resolvedRoles = resolveRoles(request.getRole());
+
+        // External call happens BEFORE local persistence, so we know exactly
+        // what to compensate if the next step fails.
         String keycloakUserId = createUserInKeycloak(request);
 
-        user.setUserId(keycloakUserId);
+        try {
+            UserDetails user = buildUser(request, country);
+            user.setUserId(keycloakUserId);
+            user.setUserRoles(buildUserRoles(user, resolvedRoles));
 
-        List<UserRole> userRoles = buildUserRoles(user, request.getRole());
+            userDetailsRepository.save(user);
 
-        user.setUserRoles(userRoles);
+            log.info("User registered successfully. userId: {}", keycloakUserId);
 
-        UserDetails savedUser = userDetailsRepository.save(user);
+        } catch (DataIntegrityViolationException dive) {
+            // Most likely a duplicate email race condition slipping past the
+            // earlier check (requires a DB-level UNIQUE constraint on email).
+            compensateKeycloakUser(keycloakUserId);
+            throw new UserAlreadyExistsException("Email already exists");
 
-        log.info(
-                "User registered successfully. userId: {} email: {}",
-                savedUser.getUserId(),
-                savedUser.getEmail()
-        );
-    }
-
-    private void validateUser(String email) {
-
-        UserDetails existingUser =
-                userDetailsRepository.findByEmail(email);
-
-        if (existingUser != null) {
-            throw new UserAlreadyExistsException(
-                    "Email already exists"
-            );
+        } catch (Exception ex) {
+            log.error("Local signup persistence failed after Keycloak user {} was created; rolling back",
+                    keycloakUserId, ex);
+            compensateKeycloakUser(keycloakUserId);
+            throw new KeycloakProvisioningException("Registration failed. Please try again.", ex);
         }
     }
 
-    private UserDetails buildUser(SignupRequestDTO request) {
+    private void validateUserDoesNotExist(String email) {
+        UserDetails existingUser = userDetailsRepository.findByEmail(email);
+        if (existingUser != null) {
+            throw new UserAlreadyExistsException("Email already exists");
+        }
+    }
 
+    private List<Role> resolveRoles(List<String> roleCodes) {
+        return roleCodes.stream()
+                .distinct()
+                .map(code -> roleRepository.findByRoleCode(code)
+                        .orElseThrow(() -> new RoleNotFoundException("Invalid role: " + code)))
+                .toList();
+    }
+
+    private UserDetails buildUser(SignupRequestDTO request, Country country) {
         UserDetails user = new UserDetails();
-
-        user.setFirstName(request.getFirstName());
-        user.setLastName(request.getLastName());
-        user.setPhone(request.getPhone());
-        Country country = countryRepository
-                        .findById(
-                                request.getMobileCountryId()
-                        )
-                        .orElseThrow();
-
+        user.setFirstName(request.getFirstName().trim());
+        user.setLastName(request.getLastName().trim());
+        user.setPhone(request.getPhone().trim());
         user.setMobileCountry(country);
         user.setEmail(request.getEmail());
-
         return user;
     }
 
-    private List<UserRole> buildUserRoles(
-            UserDetails user,
-            List<String> roleCodes
-    ) {
-
-        roleCodes.forEach(roleCode -> {
-
-            Role role = roleRepository
-                    .findByRoleCode(roleCode)
-                    .orElseThrow(() ->
-                            new RuntimeException("Role not found: " + roleCode));
-
+    private List<UserRole> buildUserRoles(UserDetails user, List<Role> roles) {
+        return roles.stream().map(role -> {
             UserRole userRole = new UserRole();
             userRole.setUserDetails(user);
             userRole.setRole(role);
-
-            user.getUserRoles().add(userRole);
-        });
-
-        return user.getUserRoles();
+            return userRole;
+        }).toList();
     }
 
-    private String createUserInKeycloak(
-            SignupRequestDTO request
-    ) {
-
+    private String createUserInKeycloak(SignupRequestDTO request) {
         try {
-
             String token = keycloakUtility.getAdminToken();
 
             HttpHeaders headers = new HttpHeaders();
@@ -139,54 +137,59 @@ public class SignUpService {
             headers.setContentType(MediaType.APPLICATION_JSON);
 
             Map<String, Object> userPayload = buildUserPayload(request);
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(userPayload, headers);
 
-            HttpEntity<Map<String, Object>> entity =
-                    new HttpEntity<>(userPayload, headers);
+            String url = String.format("%s/admin/realms/%s/users", keycloakBaseUrl, targetRealm);
 
-            String url = String.format(
-                    "%s/admin/realms/%s/users",
-                    keycloakBaseUrl,
-                    realm
-            );
+            ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
 
-            ResponseEntity<String> response =
-                    restTemplate.postForEntity(
-                            url,
-                            entity,
-                            String.class
-                    );
+            String location = response.getHeaders().getFirst("Location");
+            if (location == null) {
+                throw new KeycloakProvisioningException("Identity provider did not confirm user creation");
+            }
+            return location.substring(location.lastIndexOf("/") + 1);
 
-            String location =
-                    response.getHeaders().getFirst("Location");
+        } catch (RestClientException ex) {
+            throw new KeycloakProvisioningException("Failed to create user in identity provider", ex);
+        }
+    }
 
-            return location != null
-                    ? location.substring(
-                    location.lastIndexOf("/") + 1)
-                    : null;
+    /**
+     * Compensating action: deletes the Keycloak user that was just created
+     * if the local DB save afterwards fails, preventing a permanently
+     * orphaned account (email stuck forever, unable to re-signup).
+     * Deliberately swallows its own errors — we're already in an error
+     * path and must not mask the original failure. Logs loudly instead
+     * so ops can alert on it / clean up manually if the delete itself fails.
+     */
+    private void compensateKeycloakUser(String keycloakUserId) {
+        if (keycloakUserId == null) {
+            return;
+        }
+        try {
+            String token = keycloakUtility.getAdminToken();
+            HttpHeaders headers = new HttpHeaders();
+            headers.setBearerAuth(token);
+
+            String url = String.format("%s/admin/realms/%s/users/%s", keycloakBaseUrl, targetRealm, keycloakUserId);
+            restTemplate.exchange(url, HttpMethod.DELETE, new HttpEntity<>(headers), Void.class);
+
+            log.warn("Compensating delete succeeded for orphaned Keycloak user {}", keycloakUserId);
 
         } catch (Exception ex) {
-
-            throw new RuntimeException(
-                    "Failed to create user in Keycloak",
-                    ex
-            );
+            log.error("CRITICAL: failed to roll back Keycloak user {} after local signup failure. " +
+                    "Manual cleanup required — this email is likely stuck.", keycloakUserId, ex);
         }
     }
 
     private Map<String, Object> buildUserPayload(SignupRequestDTO request) {
-
         Map<String, Object> payload = new HashMap<>();
-
         payload.put("username", request.getEmail());
         payload.put("email", request.getEmail());
         payload.put("firstName", request.getFirstName());
         payload.put("lastName", request.getLastName());
         payload.put("enabled", true);
-        payload.put(
-                "credentials",
-                List.of(buildCredentialPayload(request.getPassword()))
-        );
-
+        payload.put("credentials", List.of(buildCredentialPayload(request.getPassword())));
         return payload;
     }
 
@@ -196,5 +199,14 @@ public class SignUpService {
         credential.put("value", rawPassword);
         credential.put("temporary", false);
         return credential;
+    }
+
+    private String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return "***";
+        int at = email.indexOf('@');
+        String name = email.substring(0, at);
+        String domain = email.substring(at);
+        if (name.length() <= 2) return "**" + domain;
+        return name.charAt(0) + "***" + name.charAt(name.length() - 1) + domain;
     }
 }

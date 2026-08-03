@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import com.togsyn.tech.repo.TeachingLevelRepository;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -269,11 +270,21 @@ public class CategoryFieldController {
 
     @GetMapping("/candidate-profile/{profileId}")
     public ResponseEntity<?> getCandidateProfile(
-            @PathVariable Long profileId) {
+
+            @PathVariable Long profileId,
+
+            @RequestParam String recruiterUserId
+
+    ) {
 
         return ResponseEntity.ok(
+
                 categoryFieldService
-                        .getCandidateProfile(profileId)
+                        .getCandidateProfile(
+                                profileId,
+                                recruiterUserId
+                        )
+
         );
 
     }
@@ -416,6 +427,46 @@ public class CategoryFieldController {
 
         return ResponseEntity.ok(
                 categoryFieldService.getSavedJobs(userId)
+        );
+
+    }
+
+    @PostMapping("/unlock-contact")
+    public ResponseEntity<?> unlockContact(
+            @RequestBody UnlockContactDTO dto) {
+
+        Map<String, Object> response =
+                new HashMap<>();
+
+        response.put(
+                "message",
+                categoryFieldService.unlockContact(
+                        dto.getRecruiterUserId(),
+                        dto.getCandidateUserId()
+                )
+        );
+
+        return ResponseEntity.ok(
+                response
+        );
+
+    }
+
+    @GetMapping("/contact-unlocked")
+    public ResponseEntity<?> isContactUnlocked(
+
+            @RequestParam String recruiterUserId,
+
+            @RequestParam String candidateUserId
+    ) {
+
+        return ResponseEntity.ok(
+
+                categoryFieldService.isContactUnlocked(
+                        recruiterUserId,
+                        candidateUserId
+                )
+
         );
 
     }

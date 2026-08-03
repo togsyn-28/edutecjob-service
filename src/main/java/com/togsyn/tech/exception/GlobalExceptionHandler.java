@@ -9,6 +9,9 @@ import org.springframework.http.ResponseEntity;
 import com.togsyn.tech.dto.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -18,6 +21,155 @@ import java.util.UUID;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
     private static final Logger logger = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ErrorResponse> handleValidation(
+            MethodArgumentNotValidException ex,
+            HttpServletRequest request) {
+
+        StringBuilder errors =
+                new StringBuilder();
+
+        for (FieldError fieldError :
+                ex.getBindingResult().getFieldErrors()) {
+
+            errors.append(fieldError.getField())
+                    .append(": ")
+                    .append(fieldError.getDefaultMessage())
+                    .append("; ");
+        }
+
+        ErrorResponse error =
+                new ErrorResponse();
+
+        error.setTimestamp(
+                LocalDateTime.now().toString()
+        );
+
+        error.setErrorCode(
+                "VALIDATION_FAILED"
+        );
+
+        error.setMessage(
+                errors.toString()
+        );
+
+        error.setPath(
+                request.getRequestURI()
+        );
+
+        error.setTraceId(
+                MDC.get("traceId")
+        );
+
+        return ResponseEntity
+                .badRequest()
+                .body(error);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrity(
+            DataIntegrityViolationException ex,
+            HttpServletRequest request) {
+
+        logger.error(
+                "HandleDataIntegrity :: {}",
+                ex.getMessage()
+        );
+
+        ErrorResponse error =
+                new ErrorResponse();
+
+        error.setTimestamp(
+                LocalDateTime.now().toString()
+        );
+
+        error.setErrorCode(
+                "DATA_INTEGRITY_VIOLATION"
+        );
+
+        error.setMessage(
+                "Duplicate or invalid data detected."
+        );
+
+        error.setPath(
+                request.getRequestURI()
+        );
+
+        error.setTraceId(
+                MDC.get("traceId")
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(error);
+    }
+
+    @ExceptionHandler(CountryNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleCountryNotFound(
+            CountryNotFoundException ex,
+            HttpServletRequest request) {
+
+        ErrorResponse error =
+                new ErrorResponse();
+
+        error.setTimestamp(
+                LocalDateTime.now().toString()
+        );
+
+        error.setErrorCode(
+                "COUNTRY_NOT_FOUND"
+        );
+
+        error.setMessage(
+                ex.getMessage()
+        );
+
+        error.setPath(
+                request.getRequestURI()
+        );
+
+        error.setTraceId(
+                MDC.get("traceId")
+        );
+
+        return ResponseEntity
+                .badRequest()
+                .body(error);
+    }
+
+    @ExceptionHandler(RoleNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleRoleNotFound(
+            RoleNotFoundException ex,
+            HttpServletRequest request) {
+
+        ErrorResponse error =
+                new ErrorResponse();
+
+        error.setTimestamp(
+                LocalDateTime.now().toString()
+        );
+
+        error.setErrorCode(
+                "ROLE_NOT_FOUND"
+        );
+
+        error.setMessage(
+                "One or more selected roles are invalid."
+        );
+
+        error.setPath(
+                request.getRequestURI()
+        );
+
+        error.setTraceId(
+                MDC.get("traceId")
+        );
+
+        return ResponseEntity
+                .badRequest()
+                .body(error);
+    }
 
 
     @ExceptionHandler(UserNotFoundException.class)

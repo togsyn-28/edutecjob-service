@@ -2,6 +2,8 @@ package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.*;
+import com.togsyn.tech.exception.InsufficientBalanceException;
+import com.togsyn.tech.exception.WalletNotFoundException;
 import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,6 +80,15 @@ public class CategoryFieldService {
 
     @Autowired
     private SkillRepository skillRepository;
+
+    @Autowired
+    private ContactUnlockRepository contactUnlockRepository;
+
+    @Autowired
+    private WalletRepository walletRepository;
+
+    @Autowired
+    private  WalletTransactionRepository walletTransactionRepository;
 
 
 
@@ -429,14 +440,82 @@ public class CategoryFieldService {
                 .findByJob_Id(jobId);
 
     }
+    public Map<String, Object> getCandidateProfile(
+            Long profileId,
+            String recruiterUserId
+    ) {
 
-    public JobSeekerProfile getCandidateProfile(
-            Long profileId) {
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository
+                        .findById(profileId)
+                        .orElseThrow();
 
-        return jobSeekerProfileRepository
-                .findById(profileId)
-                .orElseThrow();
+        String candidateUserId =
+                profile.getUserDetails()
+                        .getUserId();
 
+        boolean contactUnlocked = contactUnlockRepository
+                        .existsByUnlockedBy_UserIdAndTargetUser_UserId(
+                                recruiterUserId,
+                                candidateUserId
+                        );
+
+
+        Map<String, Object> response =
+                new HashMap<>();
+
+        response.put("id",
+                profile.getId());
+
+        response.put(
+                "userId",
+                profile.getUserDetails()
+                        .getUserId()
+        );
+
+        response.put("firstName",
+                profile.getUserDetails()
+                        .getFirstName());
+
+        response.put("lastName",
+                profile.getUserDetails()
+                        .getLastName());
+
+        response.put("headLine",
+                profile.getHeadLine());
+
+        response.put("qualification",
+                profile.getQualification());
+
+        response.put("specialization",
+                profile.getSpecialization());
+
+        response.put("yearsOfExperience",
+                profile.getYearsOfExperience());
+        response.put("resumeUnlocked", contactUnlocked);
+
+        response.put(
+                "contactUnlocked",
+                contactUnlocked
+        );
+
+        response.put(
+                "phone",
+                contactUnlocked
+                        ? profile.getUserDetails()
+                        .getPhone()
+                        : "**********"
+        );
+
+        response.put(
+                "email",
+                contactUnlocked
+                        ? profile.getUserDetails()
+                        .getEmail()
+                        : "**************"
+        );
+
+        return response;
     }
 
 
@@ -1380,6 +1459,98 @@ public class CategoryFieldService {
 
         return savedJobRepository
                 .findByUserId(userId);
+
+    }
+
+    @Transactional
+    public String unlockContact(String recruiterUserId, String candidateUserId) {
+
+        boolean alreadyUnlocked = contactUnlockRepository
+                        .existsByUnlockedBy_UserIdAndTargetUser_UserId(
+                                recruiterUserId,
+                                candidateUserId
+                        );
+
+        if (alreadyUnlocked) {
+
+            return "Already Unlocked";
+        }
+
+        UserDetails recruiter = userDetailsRepository
+                        .findByUserId(recruiterUserId);
+
+        UserDetails candidate = userDetailsRepository
+                        .findByUserId(candidateUserId);
+
+        Wallet recruiterWallet = walletRepository
+                        .findByUserDetails_Id(recruiter.getId());
+
+        if (recruiterWallet == null) {
+
+            throw new WalletNotFoundException(
+                    "Wallet not found"
+            );
+
+        }
+
+        double unlockCost = 50.0;
+
+        if (recruiterWallet.getBalance()
+                < unlockCost) {
+
+            throw new InsufficientBalanceException(
+                    "Need at least ₹50 to unlock contact details."
+            );
+
+        }
+
+        recruiterWallet.setBalance(recruiterWallet.getBalance()
+                        - unlockCost
+
+        );
+
+        walletRepository.save(recruiterWallet);
+        WalletTransaction transaction = new WalletTransaction();
+
+        transaction.setWalletId(recruiterWallet.getWalletId());
+
+        transaction.setAmount(unlockCost);
+
+        transaction.setTxnType("CONTACT_UNLOCK");
+
+        transaction.setStatus("SUCCESS");
+
+        walletTransactionRepository.save(transaction
+
+        );
+
+        ContactUnlock unlock = new ContactUnlock();
+
+        unlock.setUnlockedBy(recruiter);
+
+        unlock.setTargetUser(candidate);
+
+        unlock.setTargetType("CONTACT");
+
+        unlock.setAmountPaid(BigDecimal.valueOf(50));
+
+        unlock.setUnlockedAt(LocalDateTime.now());
+
+        contactUnlockRepository.save(unlock);
+
+        return "Contact Unlocked Successfully";
+    }
+
+    public boolean isContactUnlocked(
+            String recruiterUserId,
+            String candidateUserId
+    ) {
+
+        return contactUnlockRepository
+                .existsByUnlockedBy_UserIdAndTargetUser_UserId(
+                        recruiterUserId,
+                        candidateUserId
+                );
 
     }
 
