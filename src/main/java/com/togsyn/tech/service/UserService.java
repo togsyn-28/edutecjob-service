@@ -1406,18 +1406,12 @@ public class UserService {
         userNotificationRepository.save(notification);
     }
     @Transactional
-    public void deleteAccount(
-            String userId) {
-
+    public void deleteAccount(String userId) {
         try {
 
-            keycloakService
-                    .deleteUserFromKeycloak(
-                            userId
-                    );
+            keycloakService.deleteUserFromKeycloak(userId);
 
-            UserDetails user =
-                    userDetailsRepository
+            UserDetails user = userDetailsRepository
                             .findByUserId(userId);
 
             user.setDeleted(true);

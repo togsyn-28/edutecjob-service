@@ -256,8 +256,7 @@ public class CategoryFieldController {
     public ResponseEntity<?> updateProfileStatus(
             @RequestBody ProfileStatusDTO dto) {
 
-        categoryFieldService
-                .updateProfileStatus(dto);
+        categoryFieldService.updateProfileStatus(dto);
 
         return ResponseEntity.ok(
                 Map.of(
