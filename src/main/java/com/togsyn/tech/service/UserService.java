@@ -345,8 +345,7 @@ public class UserService {
     }
 
     @Transactional
-    public void updateUserRoles(
-            String userId,
+    public void updateUserRoles(String userId,
             List<String> roles) {
 
         UserDetails user =

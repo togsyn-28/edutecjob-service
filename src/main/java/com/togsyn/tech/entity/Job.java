@@ -45,6 +45,9 @@ public class Job {
     @Column(name = "notice_period_id")
     private Long noticePeriodId;
 
+    @Column(name = "created_by_user_id")
+    private String createdByUserId;
+
     private String employmentType;
 
     private String workMode;

@@ -21,4 +21,8 @@ public interface  JobApplicationRepository extends JpaRepository<JobApplication,
     List<JobApplication> findByJob_Id(
             Long jobId
     );
+
+    long countByJob_CreatedByUserId(
+            String userId
+    );
 }

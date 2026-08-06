@@ -6,6 +6,7 @@ import com.togsyn.tech.exception.InsufficientBalanceException;
 import com.togsyn.tech.exception.WalletNotFoundException;
 import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +19,7 @@ import java.util.Map;
 
 import static java.util.Locale.filter;
 
+@Slf4j
 @Service
 public class CategoryFieldService {
 
@@ -232,6 +234,7 @@ public class CategoryFieldService {
     }
 
     public Long saveJob(JobDTO dto) {
+        System.out.println("JOB ID = " + dto.getId());
         Job job;
         if (dto.getId()!=null){
             job = jobRepository.findById(dto.getId())
@@ -260,6 +263,14 @@ public class CategoryFieldService {
 
         job.setActive(true);
         job.setCreatedAt(LocalDateTime.now());
+
+        if (dto.getUserId() != null) {
+
+            job.setCreatedByUserId(
+                    dto.getUserId()
+            );
+
+        }
 
         Job savedJob = jobRepository.save(job);
 
@@ -336,10 +347,10 @@ public class CategoryFieldService {
 
     }
 
-    public List<Job> getJobs() {
+    public List<Job> getJobs( String userId) {
 
         return jobRepository
-                .findAllByOrderByCreatedAtDesc()
+                .findByCreatedByUserIdOrderByCreatedAtDesc(userId)
                 .stream()
                 .filter(job ->
                         job.getTitle() != null &&
@@ -357,9 +368,9 @@ public class CategoryFieldService {
                 .orElseThrow();
 
     }
-    public long getJobCount() {
+    public long getJobCount(String userId) {
 
-        return jobRepository.count();
+        return jobRepository.countByCreatedByUserId(userId);
 
     }
 
@@ -492,6 +503,21 @@ public class CategoryFieldService {
 
         response.put("yearsOfExperience",
                 profile.getYearsOfExperience());
+
+        response.put(
+                "yearOfPassing",
+                profile.getYearOfPassing()
+        );
+
+        response.put(
+                "currentLocation",
+                profile.getCurrentLocation()
+        );
+
+        response.put(
+                "aboutMe",
+                profile.getAboutMe()
+        );
         response.put("resumeUnlocked", contactUnlocked);
 
         response.put(
@@ -515,19 +541,53 @@ public class CategoryFieldService {
                         : "**************"
         );
 
+        List<JobSeekerDynamicData> dynamicData =
+                jobSeekerDynamicDataRepository
+                        .findByUserId(
+                                profile.getUserDetails()
+                                        .getUserId()
+                        );
+
+        Map<String,Object> dynamicFields =
+                new HashMap<>();
+
+        for (JobSeekerDynamicData data : dynamicData) {
+
+            dynamicFields.put(
+                    data.getFieldKey(),
+                    data.getFieldValue()
+            );
+
+        }
+
+        response.put(
+                "dynamicData",
+                dynamicFields
+        );
+
+        System.out.println(
+                "Dynamic Data = "
+                        + dynamicFields
+        );
+
         return response;
     }
 
 
-    public long getApplicantsCount() {
+    public long getApplicantsCount(
+            String userId) {
 
-        return jobApplicationRepository.count();
+        return jobApplicationRepository
+                .countByJob_CreatedByUserId(
+                        userId
+                );
 
     }
 
 
 
     public List<Map<String, Object>> getMatchingCandidates(
+            String userId,
             List<String> skills,
             List<String> locations,
             String experienceRange,
@@ -563,8 +623,13 @@ public class CategoryFieldService {
 
         }
 
-        Job latestJob = jobRepository.findTopByOrderByCreatedAtDesc();
-
+        Job latestJob = jobRepository
+                        .findTopByCreatedByUserIdOrderByCreatedAtDesc(
+                                userId
+                        );
+        if (latestJob == null){
+            return List.of();
+        }
         Long categoryId = latestJob.getCategoryId();
 
         List<JobSeekerProfile> candidates = jobSeekerProfileRepository

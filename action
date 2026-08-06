@@ -1,0 +1,13 @@
+[35msrc/main/java/com/togsyn/tech/controller/WalletController.java[m[36m:[m    // Recharge wallet (calls [1;31mpayment[m service)
+[35msrc/main/java/com/togsyn/tech/controller/WalletController.java[m[36m:[m        Map<String, Object> [1;31mpayment[mResponse = walletService.initiateRecharge(userId, amount, method, authHeader);
+[35msrc/main/java/com/togsyn/tech/controller/WalletController.java[m[36m:[m        return ResponseEntity.ok([1;31mpayment[mResponse);
+[35msrc/main/java/com/togsyn/tech/controller/WalletController.java[m[36m:[m    // Deduct [1;31mpayment[m
+[35msrc/main/java/com/togsyn/tech/controller/WalletController.java[m[36m:[m        return ResponseEntity.ok("Balance updated after [1;31mpayment[m success");
+[35msrc/main/java/com/togsyn/tech/service/WalletService.java[m[36m:[m        logger.info("Wallet [1;31mpayment[m successful. userId:{} amount:{} remainingBalance:{}", userId, amount, wallet.getBalance());
+[35msrc/main/java/com/togsyn/tech/service/WalletService.java[m[36m:[m            url = "http://localhost:8081/api/[1;31mpayment[ms/razorpay/create-order";
+[35msrc/main/java/com/togsyn/tech/service/WalletService.java[m[36m:[m            url = "http://localhost:8081/api/[1;31mpayment[ms/stripe/create-checkout-session";
+[35msrc/main/java/com/togsyn/tech/service/WalletService.java[m[36m:[m        logger.info("Calling [1;31mpayment[m service. url:{}", url);
+[35msrc/test/java/com/togsyn/tech/controller/WalletControllerTest.java[m[36m:[m    void rechargeWallet_ShouldReturn[1;31mPayment[mResponse() throws Exception {
+[35msrc/test/java/com/togsyn/tech/controller/WalletControllerTest.java[m[36m:[m        Map<String, Object> [1;31mpayment[mResponse = Map.of("orderId", "order_123");
+[35msrc/test/java/com/togsyn/tech/controller/WalletControllerTest.java[m[36m:[m                .thenReturn([1;31mpayment[mResponse);
+[35msrc/test/java/com/togsyn/tech/controller/WalletControllerTest.java[m[36m:[m                .andExpect(content().string("Balance updated after [1;31mpayment[m success"));

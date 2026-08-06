@@ -8,5 +8,9 @@ import java.util.List;
 public interface JobRepository extends JpaRepository<Job, Long> {
     List<Job> findAllByOrderByCreatedAtDesc();
 
-    Job findTopByOrderByCreatedAtDesc();
+    Job findTopByCreatedByUserIdOrderByCreatedAtDesc(String userId);
+
+    long countByCreatedByUserId(String userId);
+
+    List<Job> findByCreatedByUserIdOrderByCreatedAtDesc(String userId);
 }

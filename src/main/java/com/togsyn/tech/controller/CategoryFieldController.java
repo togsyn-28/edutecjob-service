@@ -120,11 +120,14 @@ public class CategoryFieldController {
         );
     }
 
-    @GetMapping("/recruiter-jobs")
-    public ResponseEntity<?> getJobs() {
+    @GetMapping("/recruiter-jobs/{userId}")
+    public ResponseEntity<?> getJobs(
+            @PathVariable String userId) {
 
         return ResponseEntity.ok(
-                categoryFieldService.getJobs()
+                categoryFieldService.getJobs(
+                        userId
+                )
         );
 
     }
@@ -138,30 +141,38 @@ public class CategoryFieldController {
         );
     }
 
-    @GetMapping("/job-count")
-    public ResponseEntity<?> getJobCount() {
+    @GetMapping("/job-count/{userId}")
+    public ResponseEntity<?> getJobCount(
+            @PathVariable String userId) {
 
         return ResponseEntity.ok(
                 Map.of(
                         "count",
-                        categoryFieldService.getJobCount()
+                        categoryFieldService
+                                .getJobCount(
+                                        userId
+                                )
                 )
         );
-
     }
-    @GetMapping("/applicants-count")
-    public ResponseEntity<?> getApplicantsCount() {
+    @GetMapping("/applicants-count/{userId}")
+    public ResponseEntity<?> getApplicantsCount(
+            @PathVariable String userId) {
 
         return ResponseEntity.ok(
                 Map.of(
                         "count",
-                        categoryFieldService.getApplicantsCount()
+                        categoryFieldService
+                                .getApplicantsCount(
+                                        userId
+                                )
                 )
         );
-
     }
     @GetMapping("/matching-candidates")
     public ResponseEntity<?> getMatchingCandidates(
+
+            @RequestParam String userId,
 
             @RequestParam(required = false)
             List<String> skills,
@@ -188,6 +199,7 @@ public class CategoryFieldController {
 
         return ResponseEntity.ok(
                 categoryFieldService.getMatchingCandidates(
+                        userId,
                         skills,
                         locations,
                         experienceRange,

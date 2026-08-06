@@ -9,6 +9,8 @@ public class JobDTO {
 
     private Long id;
 
+    private String userId;
+
     private Long recruiterProfileId;
 
     private String companyName;
