@@ -10,6 +10,8 @@ public interface JobSeekerProfileRepository extends JpaRepository<JobSeekerProfi
 
     Optional<JobSeekerProfile> findByUserDetails_Id(Long userId);
 
+    List<JobSeekerProfile> findByActiveTrue();
+
 
     Optional<JobSeekerProfile> findByUserDetailsUserId(String userId);
 

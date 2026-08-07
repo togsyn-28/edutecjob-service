@@ -18,6 +18,11 @@ public interface  JobApplicationRepository extends JpaRepository<JobApplication,
             String userId
     );
 
+    boolean existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(
+            String candidateUserId,
+            String recruiterUserId
+    );
+
     List<JobApplication> findByJob_Id(
             Long jobId
     );

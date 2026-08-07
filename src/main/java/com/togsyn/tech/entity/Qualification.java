@@ -17,9 +17,7 @@ public class Qualification {
     @Column(name = "name")
     private String name;
 
-    @JsonIgnore
-    @OneToOne(mappedBy = "qualification")
-    private JobSeekerProfile jobSeekerProfile;
+
 
 }
 

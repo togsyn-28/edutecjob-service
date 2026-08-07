@@ -482,6 +482,119 @@ public class CategoryFieldController {
 
     }
 
+    @GetMapping("/machine-expertise")
+    public ResponseEntity<?> getMachineExpertise() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getMachineExpertise()
+        );
+    }
+
+    @GetMapping("/quality-standards")
+    public ResponseEntity<?> getQualityStandards() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getQualityStandards()
+        );
+    }
+
+    @GetMapping("/safety-certifications")
+    public ResponseEntity<?> getSafetyCertifications() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getSafetyCertifications()
+        );
+    }
+
+
+    @GetMapping("/production-line-types")
+    public ResponseEntity<?> getProductionLineTypes() {
+
+        return ResponseEntity.ok(
+                categoryFieldService.getProductionLineTypes()
+        );
+    }
+
+    @GetMapping("/sales-domain-expertise")
+    public ResponseEntity<?> getSalesDomainExpertise() {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getSalesDomainExpertise()
+        );
+    }
+
+    @GetMapping("/marketing-tools")
+    public ResponseEntity<?> getMarketingTools() {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getMarketingTools()
+        );
+    }
+
+    @GetMapping("/preferred-sales-types")
+    public ResponseEntity<?> getPreferredSalesTypes() {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getPreferredSalesTypes()
+        );
+    }
+
+    @GetMapping("/finance-domain-expertise")
+    public ResponseEntity<?> getFinanceDomainExpertise() {
+        return ResponseEntity.ok(categoryFieldService.getFinanceDomainExpertise());
+    }
+
+
+    @GetMapping("/finance-certifications")
+    public ResponseEntity<?> getFinanceCertifications() {
+        return ResponseEntity.ok(categoryFieldService.getFinanceCertifications());
+    }
+
+
+    @GetMapping("/finance-software")
+    public ResponseEntity<?> getFinanceSoftware() {
+        return ResponseEntity.ok(categoryFieldService.getFinanceSoftware());
+    }
+
+    @GetMapping("/competitive-exams")
+    public ResponseEntity<?> getCompetitiveExams() {
+        return ResponseEntity.ok(categoryFieldService.getCompetitiveExams());
+    }
+
+    @GetMapping("/government-job-categories")
+    public ResponseEntity<?> getGovernmentJobCategories() {
+       return ResponseEntity.ok(categoryFieldService.getGovernmentJobCategories());
+    }
+
+    @GetMapping("/hospitality-domains")
+    public ResponseEntity<?> getHospitalityDomains() {
+        return ResponseEntity.ok(categoryFieldService.getHospitalityDomain());
+    }
+    @GetMapping("/hospitality-certifications")
+    public ResponseEntity<?> getHospitalityCertifications() {
+        return ResponseEntity.ok(categoryFieldService.getHospitalityCertifications());
+    }
+
+    @PostMapping("/machine-expertise")
+    public ResponseEntity<?> createMachineExpertise(
+            @RequestBody MachineExpertiseRequest request
+    ) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .createMachineExpertise(
+                                request
+                        )
+        );
+
+    }
+
+
+
+
 
 
 }

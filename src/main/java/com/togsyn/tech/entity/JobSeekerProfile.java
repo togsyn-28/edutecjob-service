@@ -24,7 +24,7 @@ public class JobSeekerProfile {
     @JsonIgnore
     private UserDetails userDetails;
 
-    @OneToOne
+    @ManyToOne
     @JoinColumn(name = "qualification_id")
     private Qualification qualification;
 

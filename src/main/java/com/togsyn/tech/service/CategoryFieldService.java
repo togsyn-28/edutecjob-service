@@ -12,10 +12,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 import static java.util.Locale.filter;
 
@@ -91,6 +88,50 @@ public class CategoryFieldService {
 
     @Autowired
     private  WalletTransactionRepository walletTransactionRepository;
+
+    @Autowired
+    private MachineExpertiseRepository machineExpertiseRepository;
+
+    @Autowired
+    private QualityStandardRepository qualityStandardRepository;
+
+    @Autowired
+    private SafetyCertificationRepository safetyCertificationRepository;
+
+    @Autowired
+    private ProductionLineTypeRepository productionLineTypeRepository;
+
+    @Autowired
+    private SalesDomainExpertiseRepository salesDomainExpertiseRepository;
+
+    @Autowired
+    private MarketingToolRepository marketingToolRepository;
+
+    @Autowired
+    private PreferredSalesTypeRepository preferredSalesTypeRepository;
+
+    @Autowired
+    private FinanceDomainExpertiseRepository financeDomainExpertiseRepository;
+
+    @Autowired
+    private FinanceCertificationsRepository financeCertificationsRepository;
+
+    @Autowired
+    private FinanceSoftwareRepository financeSoftwareRepository;
+
+    @Autowired
+    private CompetitiveExamRepository competitiveExamRepository;
+
+    @Autowired
+    private GovernmentJobCategoryRepository governmentJobCategoryRepository;
+
+    @Autowired
+    private HospitalityDomainRepository hospitalityDomainRepository;
+
+    @Autowired
+    private HospitalityCertificationRepository hospitalityCertificationRepository;
+
+
 
 
 
@@ -631,9 +672,37 @@ public class CategoryFieldService {
             return List.of();
         }
         Long categoryId = latestJob.getCategoryId();
+        boolean filtersApplied =
 
-        List<JobSeekerProfile> candidates = jobSeekerProfileRepository
-                .findBySkillIdAndActiveTrue(categoryId);
+                (skills != null && !skills.isEmpty())
+
+                        || (locations != null && !locations.isEmpty())
+
+                        || (experienceRange != null
+                        && !experienceRange.isBlank())
+
+                        || (profileUpdated != null
+                        && !profileUpdated.isBlank())
+
+                        || noticePeriodId != null;
+
+        List<JobSeekerProfile> candidates;
+
+        if (!filtersApplied) {
+
+            candidates =
+                    jobSeekerProfileRepository
+                            .findBySkillIdAndActiveTrue(
+                                    categoryId
+                            );
+
+        } else {
+
+            candidates =
+                    jobSeekerProfileRepository
+                            .findByActiveTrue();
+
+        }
 
         return candidates.stream()
                 .filter(profile -> !Boolean.TRUE.equals(profile.getUserDetails()
@@ -782,12 +851,14 @@ public class CategoryFieldService {
                             skillNames
                     );
                     boolean applied =
-                            !jobApplicationRepository
-                                    .findByJobSeekerProfile_UserDetails_UserId(
-                                            profile.getUserDetails()
-                                                    .getUserId()
-                                    )
-                                    .isEmpty();
+                            jobApplicationRepository
+                                    .existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(
+                                            profile.getUserDetails().getUserId(),
+                                            userId
+                                    );
+
+
+
                     candidate.put(
                             "applied",
                             applied
@@ -1141,6 +1212,31 @@ public class CategoryFieldService {
         }
 
         final Long categoryFilterId = resolvedCategoryId;
+        boolean filtersApplied =
+
+                (searchText != null
+                        && !searchText.isBlank())
+
+                        || (locations != null
+                        && !locations.isEmpty())
+
+                        || (employmentType != null
+                        && !employmentType.isBlank())
+
+                        || (skills != null
+                        && !skills.isEmpty())
+
+                        || (experienceRange != null
+                        && !experienceRange.isBlank())
+
+                        || (postedDate != null
+                        && !postedDate.isBlank())
+
+                        || (salaryRange != null
+                        && !salaryRange.isBlank())
+
+                        || (workMode != null
+                        && !workMode.isBlank());
 
         List<JobSearchResponseDTO> result =
                 new ArrayList<>();
@@ -1148,15 +1244,33 @@ public class CategoryFieldService {
         // Local Jobs - restricted to the user's associated category
         // (this is priority #1: our own DB jobs come first)
 
-        List<JobSearchResponseDTO> localJobs =
-                jobRepository.findAllByOrderByCreatedAtDesc()
-                        .stream()
-                        .filter(job ->
-                                categoryFilterId == null
-                                        || categoryFilterId.equals(job.getCategoryId())
-                        )
-                        .map(this::convertToResponse)
-                        .toList();
+        List<JobSearchResponseDTO> localJobs;
+
+        if (!filtersApplied) {
+
+            localJobs =
+                    jobRepository
+                            .findAllByOrderByCreatedAtDesc()
+                            .stream()
+                            .filter(job ->
+                                    categoryFilterId == null
+                                            || categoryFilterId.equals(
+                                            job.getCategoryId()
+                                    )
+                            )
+                            .map(this::convertToResponse)
+                            .toList();
+
+        } else {
+
+            localJobs =
+                    jobRepository
+                            .findAllByOrderByCreatedAtDesc()
+                            .stream()
+                            .map(this::convertToResponse)
+                            .toList();
+
+        }
 
         result.addAll(localJobs);
 
@@ -1167,6 +1281,10 @@ public class CategoryFieldService {
                 locations != null && !locations.isEmpty()
                         ? locations.get(0)
                         : null;
+        String adzunaCategoryTag =
+                filtersApplied
+                        ? null
+                        : categoryTag;
 
         List<JobSearchResponseDTO> adzunaJobs =
                 adzunaService.getJobs(
@@ -1181,7 +1299,7 @@ public class CategoryFieldService {
                                 ? firstLocation
                                 : "India",
 
-                        categoryTag
+                        adzunaCategoryTag
                 );
 
         result.addAll(adzunaJobs);
@@ -1616,6 +1734,92 @@ public class CategoryFieldService {
                         recruiterUserId,
                         candidateUserId
                 );
+
+    }
+
+    public List<MachineExpertise> getMachineExpertise() {
+        return machineExpertiseRepository.findAll();
+    }
+
+    public List<QualityStandard> getQualityStandards() {
+        return qualityStandardRepository.findAll();
+    }
+
+    public List<SafetyCertification> getSafetyCertifications() {
+        return safetyCertificationRepository.findAll();
+    }
+
+    public List<ProductionLineType> getProductionLineTypes() {
+        return productionLineTypeRepository.findAll();
+    }
+
+    public List<SalesDomainExpertise> getSalesDomainExpertise(){
+        return salesDomainExpertiseRepository.findAll();
+    }
+
+    public List<MarketingTool> getMarketingTools() {
+        return marketingToolRepository.findAll();
+    }
+
+    public List<PreferredSalesType> getPreferredSalesTypes() {
+        return preferredSalesTypeRepository.findAll();
+    }
+
+    public List<FinanceDomainExpertise> getFinanceDomainExpertise(){
+        return financeDomainExpertiseRepository.findAll();
+    }
+
+    public List<FinanceCertifications> getFinanceCertifications(){
+        return financeCertificationsRepository.findAll();
+    }
+
+    public List<FinanceSoftware> getFinanceSoftware(){
+        return financeSoftwareRepository.findAll();
+    }
+
+    public List<CompetitiveExams> getCompetitiveExams(){
+        return competitiveExamRepository.findAll();
+    }
+
+    public List<GovernmentJobCategory> getGovernmentJobCategories(){
+        return governmentJobCategoryRepository.findAll();
+    }
+
+    public List<HospitalityDomain> getHospitalityDomain(){
+        return hospitalityDomainRepository.findAll();
+    }
+
+    public List<HospitalityCertification> getHospitalityCertifications(){
+        return hospitalityCertificationRepository.findAll();
+    }
+
+    public MachineExpertise createMachineExpertise(
+            MachineExpertiseRequest request
+    ) {
+
+        Optional<MachineExpertise> existing =
+                machineExpertiseRepository
+                        .findByExpertiseNameIgnoreCase(
+                                request.getExpertiseName()
+                        );
+
+        if (existing.isPresent()) {
+
+            return existing.get();
+
+        }
+
+        MachineExpertise machineExpertise =
+                new MachineExpertise();
+
+        machineExpertise.setExpertiseName(
+                request.getExpertiseName()
+        );
+
+        machineExpertise.setActive(true);
+
+        return machineExpertiseRepository
+                .save(machineExpertise);
 
     }
 
