@@ -7,6 +7,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Data
-public class MachineExpertiseRequest {
-    private String expertiseName;
+public class MasterValueRequest {
+    private String type;
+    private String value;
 }

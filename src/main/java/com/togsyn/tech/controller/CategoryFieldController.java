@@ -578,14 +578,14 @@ public class CategoryFieldController {
         return ResponseEntity.ok(categoryFieldService.getHospitalityCertifications());
     }
 
-    @PostMapping("/machine-expertise")
-    public ResponseEntity<?> createMachineExpertise(
-            @RequestBody MachineExpertiseRequest request
+    @PostMapping("/master-value")
+    public ResponseEntity<?> createMasterValue(
+            @RequestBody MasterValueRequest request
     ) {
 
         return ResponseEntity.ok(
                 categoryFieldService
-                        .createMachineExpertise(
+                        .createMasterValue(
                                 request
                         )
         );

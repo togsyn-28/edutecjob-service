@@ -8,7 +8,10 @@ import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import com.togsyn.tech.config.MasterConfig;
+import java.util.Map;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -19,6 +22,9 @@ import static java.util.Locale.filter;
 @Slf4j
 @Service
 public class CategoryFieldService {
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private CategoryFieldRepository categoryFieldRepository;
@@ -1793,33 +1799,180 @@ public class CategoryFieldService {
         return hospitalityCertificationRepository.findAll();
     }
 
-    public MachineExpertise createMachineExpertise(
-            MachineExpertiseRequest request
+
+    private final Map<String, MasterConfig>
+            MASTER_CONFIGS = Map.ofEntries(
+
+            Map.entry(
+                    "machineExpertise",
+                    new MasterConfig(
+                            "machine_expertise",
+                            "expertise_name"
+                    )
+            ),
+
+            Map.entry(
+                    "qualityStandards",
+                    new MasterConfig(
+                            "quality_standards",
+                            "quality_standard_name"
+                    )
+            ),
+
+            Map.entry(
+                    "safetyCertifications",
+                    new MasterConfig(
+                            "safety_certifications",
+                            "safety_certification_name"
+                    )
+            ),
+
+            Map.entry(
+                    "salesDomainExpertise",
+                    new MasterConfig(
+                            "sales_domain_expertise",
+                            "sales_domain_name"
+                    )
+            ),
+
+            Map.entry(
+                    "marketingTools",
+                    new MasterConfig(
+                            "marketing_tools",
+                            "marketing_tool_name"
+                    )
+            ),
+
+            Map.entry(
+                    "financeDomainExpertise",
+                    new MasterConfig(
+                            "finance_domain_expertise",
+                            "finance_domain_name"
+                    )
+            ),
+
+            Map.entry(
+                    "financeCertifications",
+                    new MasterConfig(
+                            "finance_certifications",
+                            "finance_certification_name"
+                    )
+            ),
+
+            Map.entry(
+                    "financeSoftware",
+                    new MasterConfig(
+                            "finance_software",
+                            "finance_software_name"
+                    )
+            ),
+
+            Map.entry(
+                    "competitiveExams",
+                    new MasterConfig(
+                            "competitive_exams",
+                            "exam_name"
+                    )
+            ),
+
+            Map.entry(
+                    "governmentJobCategories",
+                    new MasterConfig(
+                            "government_job_category",
+                            "government_job_category_name"
+                    )
+            ),
+
+            Map.entry(
+                    "hospitalityDomains",
+                    new MasterConfig(
+                            "hospitality_domains",
+                            "hospitality_domain_name"
+                    )
+            ),
+
+            Map.entry(
+                    "hospitalityCertifications",
+                    new MasterConfig(
+                            "hospitality_certifications",
+                            "hospitality_certification_name"
+                    )
+            ),
+            Map.entry("companies",
+                    new MasterConfig("companies", "company_name")
+
+            )
+    );
+    public Map<String,Object> createMasterValue(
+            MasterValueRequest request
     ) {
 
-        Optional<MachineExpertise> existing =
-                machineExpertiseRepository
-                        .findByExpertiseNameIgnoreCase(
-                                request.getExpertiseName()
-                        );
+        MasterConfig config =
+                MASTER_CONFIGS.get(
+                        request.getType()
+                );
 
-        if (existing.isPresent()) {
+        if(config == null){
 
-            return existing.get();
+            throw new RuntimeException(
+                    "Invalid master type"
+            );
 
         }
 
-        MachineExpertise machineExpertise =
-                new MachineExpertise();
+        String findSql =
+                String.format(
+                        """
+                        select id
+                        from %s
+                        where lower(%s)=lower(?)
+                        """,
+                        config.getTableName(),
+                        config.getColumnName()
+                );
 
-        machineExpertise.setExpertiseName(
-                request.getExpertiseName()
+        List<Long> existingIds =
+                jdbcTemplate.queryForList(
+                        findSql,
+                        Long.class,
+                        request.getValue()
+                );
+
+        if(!existingIds.isEmpty()){
+
+            return Map.of(
+                    "id",
+                    existingIds.get(0)
+            );
+
+        }
+
+        String insertSql =
+                String.format(
+                        """
+                        insert into %s(%s,active)
+                        values (?,true)
+                        """,
+                        config.getTableName(),
+                        config.getColumnName()
+                );
+
+        jdbcTemplate.update(
+                insertSql,
+                request.getValue()
         );
 
-        machineExpertise.setActive(true);
+        Long id =
+                jdbcTemplate.queryForObject(
+                        findSql,
+                        Long.class,
+                        request.getValue()
+                );
 
-        return machineExpertiseRepository
-                .save(machineExpertise);
+        return Map.of(
+                "id",
+                id
+        );
 
     }
 

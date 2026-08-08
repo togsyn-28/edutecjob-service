@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -114,6 +115,9 @@ public class UserService {
 
     @Autowired
     private JobSeekerProfileMapper jobSeekerProfileMapper;
+
+    @Autowired
+    private ContactUnlockRepository contactUnlockRepository;
 
 
 
@@ -1052,13 +1056,25 @@ public class UserService {
                                 : null
                 );
 
-        boolean viewerIsIndian =
-                "India".equalsIgnoreCase(viewerCountry);
+        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry);
 
-        boolean targetIsIndian =
-                "India".equalsIgnoreCase(targetCountry);
+        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
 
+        boolean alreadyUnlocked = contactUnlockRepository
+                        .existsByUnlockedByAndTargetUser(
+                                viewer,
+                                target
+                        );
 
+        if (alreadyUnlocked) {
+            logger.info("Profile already unlocked. Viewer:{} Target:{}",
+                    viewerUserId,
+                    targetUserId
+            );
+
+            return mapToUserDTO(target);
+        }
+        double amountCharged = 0;
         if (viewerIsIndian && targetIsIndian) {
 
             if (viewerWallet.getBalance() < 10) {
@@ -1067,10 +1083,8 @@ public class UserService {
                         "Need at least ₹10 to view Indian profiles."
                 );
             }
-
-            viewerWallet.setBalance(
-                    viewerWallet.getBalance() - 10
-            );
+            amountCharged = 10;
+            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged);
 
         } else if (viewerIsIndian) {
 
@@ -1080,10 +1094,8 @@ public class UserService {
                         "Need at least ₹20 to view foreign profiles."
                 );
             }
-
-            viewerWallet.setBalance(
-                    viewerWallet.getBalance() - 20
-            );
+            amountCharged = 20;
+            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged);
 
         } else if (targetIsIndian) {
 
@@ -1093,10 +1105,8 @@ public class UserService {
                         "Need at least $1 to view Indian profiles."
                 );
             }
-
-            viewerWallet.setBalance(
-                    viewerWallet.getBalance() - 1
-            );
+            amountCharged=10;
+            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged);
 
         } else {
 
@@ -1106,13 +1116,26 @@ public class UserService {
                         "Need at least $20 to view foreign profiles."
                 );
             }
+            amountCharged = 20;
 
-            viewerWallet.setBalance(
-                    viewerWallet.getBalance() - 20
+            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged
             );
         }
 
         walletRepository.save(viewerWallet);
+        ContactUnlock unlock = new ContactUnlock();
+
+        unlock.setUnlockedBy(viewer);
+
+        unlock.setTargetUser(target);
+
+        unlock.setTargetType("CONTACT");
+
+        unlock.setUnlockedAt(LocalDateTime.now());
+
+        unlock.setAmountPaid(BigDecimal.valueOf(amountCharged));
+
+        contactUnlockRepository.save(unlock);
 
         logger.info(
                 "Wallet deducted successfully. Remaining balance:{} for viewer:{}",
