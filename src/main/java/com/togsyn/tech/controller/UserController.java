@@ -16,9 +16,13 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.util.List;
@@ -67,7 +71,12 @@ public class UserController {
      */
     @GetMapping("/{userId}")
     public ResponseEntity<UserDetailsDTO> getUserByUserId(
-            @PathVariable String userId) {
+            @PathVariable String userId,
+            @AuthenticationPrincipal Jwt jwt) {
+        String callerUserId = jwt.getSubject();
+        if (!callerUserId.equals(userId)){
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not Authorized to view this profile");
+        }
 
         return ResponseEntity.ok(
                 userService.getUserByUserId(userId)
