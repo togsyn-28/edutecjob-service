@@ -301,5 +301,36 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.GONE).body(error);
     }
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidRequest(
+            InvalidRequestException ex, HttpServletRequest request) {
+
+        logger.warn("HandleInvalidRequest :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("INVALID_REQUEST");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    @ExceptionHandler(ProfileNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleProfileNotFound(
+            ProfileNotFoundException ex, HttpServletRequest request) {
+
+        logger.warn("HandleProfileNotFound :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("PROFILE_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
 }
 

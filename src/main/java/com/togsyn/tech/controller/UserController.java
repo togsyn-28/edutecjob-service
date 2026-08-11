@@ -7,6 +7,7 @@ import com.togsyn.tech.dto.UserRoleRequest;
 import com.togsyn.tech.entity.JobSeekerProfile;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.entity.Skill;
+import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
 import com.togsyn.tech.service.S3Service;
 import com.togsyn.tech.service.UserService;
@@ -324,18 +325,24 @@ public class UserController {
 
     @PutMapping("/delete-account/{userId}")
     public ResponseEntity<?> deleteAccount(
-            @PathVariable String userId) {
+            @PathVariable String userId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        userService.deleteAccount(
-                userId
-        );
+        String callerUserId = jwt.getSubject();
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Account Deleted Successfully"
-                )
-        );
+        logger.info("Received account deletion request :: caller={}, target={}", callerUserId, userId);
+
+        if (!callerUserId.equals(userId)) {
+            logger.warn("Blocked IDOR attempt on account deletion :: caller={} tried to delete target={}",
+                    callerUserId, userId);
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        userService.deleteAccount(userId);
+
+        logger.info("Account deleted successfully :: userId={}", userId);
+
+        return ResponseEntity.ok(Map.of("message", "Account Deleted Successfully"));
     }
 
 }

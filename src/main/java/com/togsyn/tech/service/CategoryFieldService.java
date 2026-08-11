@@ -2,8 +2,7 @@ package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.*;
-import com.togsyn.tech.exception.InsufficientBalanceException;
-import com.togsyn.tech.exception.WalletNotFoundException;
+import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import com.togsyn.tech.config.MasterConfig;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -1039,59 +1040,67 @@ public class CategoryFieldService {
 
     }
 
+    private static final List<String> ALLOWED_ROLES = List.of(
+            "role_job_seeker", "role_teacher", "role_student", "role_recruiter"
+    );
+
     @Transactional
-    public void updateProfileStatus(ProfileStatusDTO dto) {
+    public void updateProfileStatus(String userId, ProfileStatusDTO dto) {
+
+        log.info("Updating profile status :: userId={}, role={}, active={}",
+                userId, dto.getRole(), dto.getActive());
+
+        if (!ALLOWED_ROLES.contains(dto.getRole())) {
+            log.warn("Rejected profile status update :: unrecognized role={} for userId={}",
+                    dto.getRole(), userId);
+            throw new InvalidRequestException("Unsupported role: " + dto.getRole());
+        }
 
         switch (dto.getRole()) {
 
             case "role_job_seeker" -> {
                 JobSeekerProfile profile = jobSeekerProfileRepository
-                        .findByUserDetailsUserId(dto.getUserId()
-                        ).orElseThrow();
-
+                        .findByUserDetailsUserId(userId)
+                        .orElseThrow(() -> new ProfileNotFoundException(
+                                "Job seeker profile not found for userId: " + userId));
                 profile.setActive(dto.getActive());
                 jobSeekerProfileRepository.save(profile);
             }
 
             case "role_teacher" -> {
-
                 TeacherProfile profile = teacherProfileRepository
-                        .findByUserDetails_UserId(dto.getUserId())
-                        .orElseThrow();
-
+                        .findByUserDetails_UserId(userId)
+                        .orElseThrow(() -> new ProfileNotFoundException(
+                                "Teacher profile not found for userId: " + userId));
                 profile.setActive(dto.getActive());
-
                 teacherProfileRepository.save(profile);
             }
 
             case "role_student" -> {
-
                 StudentProfile profile = studentProfileRepository
-                        .findByUserDetails_UserId(dto.getUserId())
-                        .orElseThrow();
-
+                        .findByUserDetails_UserId(userId)
+                        .orElseThrow(() -> new ProfileNotFoundException(
+                                "Student profile not found for userId: " + userId));
                 profile.setActive(dto.getActive());
-
                 studentProfileRepository.save(profile);
             }
 
             case "role_recruiter" -> {
-
-                UserDetails user =
-                        userDetailsRepository
-                                .findByUserId(dto.getUserId());
-
+                UserDetails user = userDetailsRepository.findByUserId(userId);
+                if (user == null) {
+                    log.warn("Profile status update failed \u2014 user not found, userId={}", userId);
+                    throw new UserNotFoundException("User not found for userId: " + userId);
+                }
                 user.setActive(dto.getActive());
-
                 userDetailsRepository.save(user);
             }
 
+            default -> throw new InvalidRequestException("Unsupported role: " + dto.getRole());
         }
 
+        log.info("Profile status updated successfully :: userId={}, role={}, active={}",
+                userId, dto.getRole(), dto.getActive());
     }
-
-
-
     public List<NoticePeriod> getNoticePeriods() {
 
         return noticePeriodRepository.findAll();

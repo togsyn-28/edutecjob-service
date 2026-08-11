@@ -1421,24 +1421,44 @@ public class UserService {
     }
     @Transactional
     public void deleteAccount(String userId) {
-        try {
 
-            keycloakService.deleteUserFromKeycloak(userId);
+        logger.info("Processing account deletion :: userId={}", userId);
 
-            UserDetails user = userDetailsRepository
-                            .findByUserId(userId);
+        UserDetails user = userDetailsRepository.findByUserId(userId);
 
-            user.setDeleted(true);
-            user.setActive(false);
-
-            userDetailsRepository.save(user);
-
-        } catch (Exception e) {
-
-            throw new RuntimeException(
-                    "Failed to delete user from Keycloak",
-                    e
-            );
+        if (user == null) {
+            logger.warn("Account deletion requested for non-existent userId={}", userId);
+            throw new UserNotFoundException("User not found for userId: " + userId);
         }
+
+        if (Boolean.TRUE.equals(user.getDeleted())) {
+            logger.warn("Account deletion requested for already-deleted userId={}", userId);
+            throw new AccountDeletedException("ACCOUNT_DELETED");
+        }
+
+        // Local DB is updated first, inside the transaction. This is the
+        // source of truth the rest of the app already enforces (see
+        // getUserByUserId, which blocks access once deleted=true). If this
+        // fails, nothing external has changed yet and the operation rolls
+        // back cleanly — no orphaned state.
+        user.setDeleted(true);
+        user.setActive(false);
+        userDetailsRepository.save(user);
+
+        // Keycloak is an external system and cannot participate in the DB
+        // transaction. The account is already correctly blocked at the
+        // application level regardless of this call's outcome, so a Keycloak
+        // failure here is logged loudly for reconciliation rather than
+        // rolled back or surfaced as a user-facing failure.
+        try {
+            keycloakService.deleteUserFromKeycloak(userId);
+            logger.info("Keycloak account deleted successfully :: userId={}", userId);
+        } catch (Exception e) {
+            logger.error(
+                    "Keycloak deletion failed after local DB deletion succeeded \u2014 RECONCILIATION NEEDED :: userId={} :: {}",
+                    userId, e.getMessage(), e);
+        }
+
+        logger.info("Account deletion completed :: userId={}", userId);
     }
 }

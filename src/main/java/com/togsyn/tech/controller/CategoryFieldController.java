@@ -2,8 +2,14 @@ package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.CategoryField;
+import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.service.CategoryFieldService;
+import jakarta.validation.Valid;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import com.togsyn.tech.repo.TeachingLevelRepository;
 
@@ -11,9 +17,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+
 @RestController
 @RequestMapping("/category-fields")
 public class CategoryFieldController {
+
+    private static final Logger log= LoggerFactory.getLogger(CategoryFieldController.class);
 
     private final CategoryFieldService categoryFieldService;
     private final TeachingLevelRepository teachingLevelRepository;
@@ -264,20 +273,6 @@ public class CategoryFieldController {
 
     }
 
-    @PutMapping("/profile/status")
-    public ResponseEntity<?> updateProfileStatus(
-            @RequestBody ProfileStatusDTO dto) {
-
-        categoryFieldService.updateProfileStatus(dto);
-
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Profile Status Updated Successfully"
-                )
-        );
-
-    }
 
     @GetMapping("/candidate-profile/{profileId}")
     public ResponseEntity<?> getCandidateProfile(
