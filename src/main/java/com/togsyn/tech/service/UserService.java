@@ -4,10 +4,7 @@ import com.togsyn.tech.dto.*;
 
 
 import com.togsyn.tech.entity.*;
-import com.togsyn.tech.exception.InsufficientBalanceException;
-import com.togsyn.tech.exception.NotificationNotFoundException;
-import com.togsyn.tech.exception.UserNotFoundException;
-import com.togsyn.tech.exception.WalletNotFoundException;
+import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.JobSeekerProfileMapper;
 import com.togsyn.tech.utility.KeycloakUtility;
@@ -677,26 +674,21 @@ public class UserService {
 
         UserDetails user = userDetailsRepository.findByUserId(userId);
 
-
         if (user == null) {
-
             logger.warn("User profile not found for userId:{}", userId);
-
             throw new UserNotFoundException("User not found");
         }
-        if (Boolean.TRUE.equals(user.getDeleted())) {
-            System.out.println("ACCOUNT DELETED BLOCK HIT");
 
-            throw new RuntimeException(
-                    "ACCOUNT_DELETED"
-            );
+        if (Boolean.TRUE.equals(user.getDeleted())) {
+            logger.warn("Blocked profile fetch for deleted account, userId:{}", userId);
+            throw new AccountDeletedException("ACCOUNT_DELETED");
         }
 
-        logger.info("User profile fetched successfully for userId:{}", userId
-        );
+        logger.info("User profile fetched successfully for userId:{}", userId);
 
         return mapToUserDTO(user);
     }
+
 
 
     private void updateKeycloakRole(String email, String roleName) {

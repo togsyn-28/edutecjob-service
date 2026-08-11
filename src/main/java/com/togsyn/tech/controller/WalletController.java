@@ -59,9 +59,13 @@ public class WalletController {
 
     @PostMapping("/update-balance")
     public ResponseEntity<String> updateBalance(@RequestBody Map<String, Object> payload) {
+        logger.info("Update Balance API Called");
+        logger.info("Payload:{}", payload);
         Long userId = Long.valueOf(payload.get("userId").toString());
         Double amount = Double.valueOf(payload.get("amount").toString());
+        logger.info("Updating wallet.userId{} amount:{}",userId,amount);
         walletService.rechargeWallet(userId, amount);
+        logger.info("Wallet updated successfully");
         return ResponseEntity.ok("Balance updated after payment success");
     }
 

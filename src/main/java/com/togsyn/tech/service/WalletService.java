@@ -1,9 +1,11 @@
 package com.togsyn.tech.service;
 
+import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.exception.InsufficientBalanceException;
 import com.togsyn.tech.exception.WalletNotFoundException;
 import com.togsyn.tech.repo.WalletRepository;
 import com.togsyn.tech.repo.WalletTransactionRepository;
+import com.togsyn.tech.repo.UserDetailsRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,10 +30,14 @@ public class WalletService {
     @Autowired
     private WalletTransactionRepository txnRepo;
 
+    @Autowired
+    private UserDetailsRepository userDetailsRepository;
+
 
     public Wallet createWallet(Long userId) {
+        UserDetails user = userDetailsRepository.findById(userId).orElseThrow();
         Wallet wallet = new Wallet();
-        //wallet.setUserId(userId);
+        wallet.setUserDetails(user);
         wallet.setBalance(0.0);
         return walletRepo.save(wallet);
     }
@@ -39,8 +45,14 @@ public class WalletService {
     public Wallet rechargeWallet(Long userId, Double amount) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
         if (wallet == null) {
-            logger.warn("Wallet not found for userId:{}", userId);
-            throw new WalletNotFoundException("Wallet not found");
+            UserDetails user= userDetailsRepository.findById(userId).orElseThrow(() ->
+                    new RuntimeException("User not found"));
+            wallet = new Wallet();
+            wallet.setUserDetails(user);
+            wallet.setBalance(0.0);
+            wallet = walletRepo.save(wallet);
+            logger.info("Wallet auto-created for userId:{}",userId);
+
         }
         wallet.setBalance(wallet.getBalance() + amount);
         walletRepo.save(wallet);
@@ -87,19 +99,23 @@ public class WalletService {
 
     public Double getBalance(Long userId) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
+
         if (wallet == null) {
-            logger.warn("Wallet not found for userId:{}", userId);
-            throw new WalletNotFoundException("Wallet not found");
+            return 0.0;
         }
+
         return wallet.getBalance();
     }
 
+
     public List<WalletTransaction> getTransactions(Long userId) {
+
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
+
         if (wallet == null) {
-            logger.warn("Wallet not found for userId:{}", userId);
-            throw new WalletNotFoundException("Wallet not found");
+            return List.of();
         }
+
         return txnRepo.findByWalletId(wallet.getWalletId());
     }
 

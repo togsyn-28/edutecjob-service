@@ -22,8 +22,6 @@ public class KeycloakUtility {
 
     private static final Logger log = LoggerFactory.getLogger(KeycloakUtility.class);
 
-    // Refresh the cached token this many seconds before it actually expires,
-    // so we never hand out a token that dies mid-request.
     private static final long EXPIRY_SAFETY_MARGIN_SECONDS = 10;
 
     private final RestTemplate restTemplate;
@@ -38,10 +36,6 @@ public class KeycloakUtility {
         this.properties = properties;
     }
 
-    /**
-     * Returns a cached admin token if still valid, otherwise fetches a new one.
-     * Thread-safe: only one thread refreshes the token at a time.
-     */
     public String getAdminToken() {
         if (cachedToken != null && Instant.now().isBefore(tokenExpiresAt)) {
             return cachedToken;
@@ -49,7 +43,6 @@ public class KeycloakUtility {
 
         tokenLock.lock();
         try {
-            // Re-check after acquiring the lock in case another thread already refreshed it
             if (cachedToken != null && Instant.now().isBefore(tokenExpiresAt)) {
                 return cachedToken;
             }
@@ -63,11 +56,9 @@ public class KeycloakUtility {
         String tokenUrl = properties.getBaseUrl()
                 + "/realms/" + properties.getAdmin().getRealm()
                 + "/protocol/openid-connect/token";
-        System.out.println(
-                "SERVER URL = "
-                        + properties.getBaseUrl()
-        );
 
+        // FP-008 fix: System.out.println -> SLF4J, downgraded to DEBUG.
+        log.debug("Requesting Keycloak admin token. url={}", tokenUrl);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
@@ -76,24 +67,21 @@ public class KeycloakUtility {
         boolean hasClientSecret = properties.getAdmin().getClientSecret() != null
                 && !properties.getAdmin().getClientSecret().isBlank();
 
-        log.info("Client Secret Present = {}", hasClientSecret);
-        log.info("Client Id = {}", properties.getAdmin().getClientId());
-        log.info("Admin Username = {}", properties.getAdmin().getUsername());
-
         if (hasClientSecret) {
-            // Preferred: service-account client via client_credentials grant
             body.add("grant_type", "client_credentials");
             body.add("client_id", properties.getAdmin().getClientId());
             body.add("client_secret", properties.getAdmin().getClientSecret());
         } else {
-            // Fallback: password grant (not recommended for production)
-            log.warn("Keycloak admin client-secret not configured; falling back to password grant. "
-                    + "Consider switching to a service-account client.");
+            // KeycloakStartupValidator already logs/fails loudly on this at
+            // startup; this WARN is the runtime echo. Intentionally no
+            // credential values are ever logged here.
+            log.warn("Keycloak admin client-secret not configured; falling back to password grant. " +
+                    "Switch to a service-account client for production.");
             body.add("grant_type", "password");
             body.add("client_id", properties.getAdmin().getClientId());
             body.add("username", properties.getAdmin().getUsername());
             body.add("password", properties.getAdmin().getPassword());
-                 }
+        }
 
         HttpEntity<MultiValueMap<String, String>> entity = new HttpEntity<>(body, headers);
 
@@ -103,6 +91,7 @@ public class KeycloakUtility {
 
             KeycloakTokenResponse tokenResponse = response.getBody();
             if (tokenResponse == null || tokenResponse.getAccessToken() == null) {
+                log.error("Keycloak token response was empty or missing access_token");
                 throw new KeycloakException("Keycloak token response was empty");
             }
 
@@ -110,8 +99,10 @@ public class KeycloakUtility {
             tokenExpiresAt = Instant.now().plusSeconds(
                     Math.max(tokenResponse.getExpiresIn() - EXPIRY_SAFETY_MARGIN_SECONDS, 0));
 
+            log.debug("Keycloak admin token refreshed. expiresInSeconds={}", tokenResponse.getExpiresIn());
             return cachedToken;
         } catch (RestClientException ex) {
+            log.error("Failed to obtain Keycloak admin token", ex);
             throw new KeycloakException("Failed to obtain Keycloak admin token", ex);
         }
     }
@@ -121,6 +112,7 @@ public class KeycloakUtility {
             throw new IllegalArgumentException("email must not be blank");
         }
 
+        String maskedEmail = LogMaskingUtil.maskEmail(email);
         String userId = findUserIdByEmail(email);
 
         String actionsUrl = properties.getBaseUrl()
@@ -135,17 +127,32 @@ public class KeycloakUtility {
 
         try {
             restTemplate.exchange(actionsUrl, HttpMethod.PUT, entity, Void.class);
+            log.info("Password reset action email triggered in Keycloak. email={}", maskedEmail);
+        } catch (org.springframework.web.client.ResourceAccessException ex) {
+            // Keycloak's execute-actions-email endpoint sends the email
+            // synchronously over SMTP. A slow or misconfigured SMTP relay on
+            // the Keycloak side can make this call take far longer than a
+            // normal REST call — our client gives up first. We genuinely
+            // don't know from here whether Keycloak went on to send the
+            // email anyway after we stopped waiting.
+            log.warn("Keycloak execute-actions-email timed out or was unreachable — cannot confirm " +
+                    "whether the email was actually sent. email={}. If this recurs, check the realm's " +
+                    "SMTP settings in the Keycloak admin console.", maskedEmail, ex);
+            throw new KeycloakException("Password reset email dispatch timed out", ex);
         } catch (RestClientException ex) {
-            throw new KeycloakException("Failed to trigger password reset email for " + email, ex);
+            log.error("Failed to trigger password reset email. email={}", maskedEmail, ex);
+            throw new KeycloakException("Failed to trigger password reset email", ex);
         }
     }
 
     private String findUserIdByEmail(String email) {
+        String maskedEmail = LogMaskingUtil.maskEmail(email);
+
         String usersUrl = UriComponentsBuilder
                 .fromUriString(properties.getBaseUrl()
                         + "/admin/realms/" + properties.getTargetRealm() + "/users")
                 .queryParam("email", email)
-                .queryParam("exact", true) // avoid partial/substring matches
+                .queryParam("exact", true)
                 .toUriString();
 
         HttpHeaders headers = new HttpHeaders();
@@ -158,12 +165,15 @@ public class KeycloakUtility {
 
             KeycloakUserRepresentation[] users = response.getBody();
             if (users == null || users.length == 0) {
-                throw new KeycloakException("No Keycloak user found for email: " + email);
+                log.error("Keycloak sync issue: user present in local DB but not found in " +
+                        "target realm '{}'. email={}", properties.getTargetRealm(), maskedEmail);
+                throw new KeycloakException("Keycloak user not found");
             }
 
             return users[0].getId();
         } catch (RestClientException ex) {
-            throw new KeycloakException("Failed to look up Keycloak user for email: " + email, ex);
+            log.error("Failed to look up Keycloak user. email={}", maskedEmail, ex);
+            throw new KeycloakException("Failed to look up Keycloak user", ex);
         }
     }
 }

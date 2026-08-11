@@ -39,28 +39,17 @@ public class GlobalExceptionHandler {
                     .append("; ");
         }
 
-        ErrorResponse error =
-                new ErrorResponse();
+        ErrorResponse error = new ErrorResponse();
 
-        error.setTimestamp(
-                LocalDateTime.now().toString()
-        );
+        error.setTimestamp(LocalDateTime.now().toString());
 
-        error.setErrorCode(
-                "VALIDATION_FAILED"
-        );
+        error.setErrorCode("VALIDATION_FAILED");
 
-        error.setMessage(
-                errors.toString()
-        );
+        error.setMessage(errors.toString());
 
-        error.setPath(
-                request.getRequestURI()
-        );
+        error.setPath(request.getRequestURI());
 
-        error.setTraceId(
-                MDC.get("traceId")
-        );
+        error.setTraceId(MDC.get("traceId"));
 
         return ResponseEntity
                 .badRequest()
@@ -262,6 +251,55 @@ public class GlobalExceptionHandler {
         error.setPath(request.getRequestURI());
         error.setTraceId(MDC.get("traceId"));
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
+    @ExceptionHandler(KeycloakException.class)
+    public ResponseEntity<ErrorResponse> handleKeycloakException(
+            KeycloakException ex,
+            HttpServletRequest request) {
+
+        logger.error("HandleKeycloakException :: {}", ex.getMessage(), ex);
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("KEYCLOAK_ERROR");
+        error.setMessage("Something went wrong processing your request. Please try again later.");
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimitExceeded(
+            RateLimitExceededException ex,
+            HttpServletRequest request) {
+
+        logger.warn("HandleRateLimitExceeded :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("RATE_LIMIT_EXCEEDED");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(error);
+    }
+    @ExceptionHandler(AccountDeletedException.class)
+    public ResponseEntity<ErrorResponse> handleAccountDeleted(
+            AccountDeletedException ex,
+            HttpServletRequest request) {
+
+        logger.warn("HandleAccountDeleted :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("ACCOUNT_DELETED");
+        error.setMessage("This account no longer exists. Please sign up to create a new account.");
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.status(HttpStatus.GONE).body(error);
     }
 }
 

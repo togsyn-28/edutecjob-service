@@ -12,7 +12,9 @@ import com.togsyn.tech.exception.UserAlreadyExistsException;
 import com.togsyn.tech.repo.CountryRepository;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
+import com.togsyn.tech.repo.WalletRepository;
 import com.togsyn.tech.utility.KeycloakUtility;
+import com.togsyn.tech.entity.Wallet;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,6 +37,7 @@ public class SignUpService {
     private final RoleRepository roleRepository;
     private final KeycloakUtility keycloakUtility;
     private final CountryRepository countryRepository;
+    private final WalletRepository walletRepository;
     private final RestTemplate restTemplate;
 
     private static final String CREDENTIAL_TYPE_PASSWORD = "password";
@@ -76,7 +79,12 @@ public class SignUpService {
             user.setUserId(keycloakUserId);
             user.setUserRoles(buildUserRoles(user, resolvedRoles));
 
-            userDetailsRepository.save(user);
+            user = userDetailsRepository.save(user);
+            Wallet wallet = new Wallet();
+            wallet.setUserDetails(user);
+            wallet.setBalance(0.0);
+            walletRepository.save(wallet);
+            log.info("Wallet created successfully for userId:{}", user.getId());
 
             log.info("User registered successfully. userId: {}", keycloakUserId);
 
