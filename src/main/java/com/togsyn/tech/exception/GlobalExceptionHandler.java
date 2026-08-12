@@ -332,5 +332,56 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
     }
+    @ExceptionHandler(UnauthorizedAccessException.class)
+    public ResponseEntity<ErrorResponse> handleUnauthorizedAccess(
+            UnauthorizedAccessException ex,
+            HttpServletRequest request) {
+
+        // WARN, not ERROR — this is a security control blocking an
+        // unauthorized attempt, not an application bug.
+        logger.warn("HandleUnauthorizedAccess :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("UNAUTHORIZED_ACCESS");
+        error.setMessage("You are not authorized to perform this action.");
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalArgument(
+            IllegalArgumentException ex,
+            HttpServletRequest request) {
+
+        logger.warn("HandleIllegalArgument :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("INVALID_REQUEST");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.badRequest().body(error);
+    }
+
+    @ExceptionHandler(SkillNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleSkillNotFound(
+            SkillNotFoundException ex,
+            HttpServletRequest request) {
+
+        logger.warn("HandleSkillNotFound :: {}", ex.getMessage());
+
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("SKILL_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+    }
 }
 

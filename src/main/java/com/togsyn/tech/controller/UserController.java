@@ -7,11 +7,15 @@ import com.togsyn.tech.dto.UserRoleRequest;
 import com.togsyn.tech.entity.JobSeekerProfile;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.entity.Skill;
+import com.togsyn.tech.exception.InvalidRequestException;
+import com.togsyn.tech.exception.RateLimitExceededException;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
+import com.togsyn.tech.service.RateLimitService;
 import com.togsyn.tech.service.S3Service;
 import com.togsyn.tech.service.UserService;
 
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,6 +40,7 @@ public class UserController {
     private final UserService userService;
     private final S3Service s3Service;
     private final JobSeekerProfileRepository jobSeekerProfileRepository;
+    private final RateLimitService rateLimitService;
 
     private static final Logger logger =
             LoggerFactory.getLogger(UserController.class);
@@ -43,19 +48,38 @@ public class UserController {
     public UserController(
             UserService userService,
             S3Service s3Service,
-            JobSeekerProfileRepository jobSeekerProfileRepository) {
+            JobSeekerProfileRepository jobSeekerProfileRepository,
+            RateLimitService rateLimitService) {
 
         this.userService = userService;
         this.s3Service = s3Service;
         this.jobSeekerProfileRepository = jobSeekerProfileRepository;
+        this.rateLimitService = rateLimitService;
     }
 
     /**
      * SAVE USER PROFILE
      */
+    /**
+     * SAVE USER PROFILE
+     */
     @PostMapping("/more-info")
     public ResponseEntity<Map<String, Object>> saveUserProfile(
-            @RequestBody UserDetailsDTO dto) {
+            @Valid @RequestBody UserDetailsDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        // Fixes VULN-STU-001/003: backend previously trusted the client-supplied
+        // userId in the body instead of the authenticated principal, allowing
+        // any user to overwrite any other user's profile.
+        if (callerUserId == null || !callerUserId.equals(dto.getUserId())) {
+            logger.warn("Blocked IDOR attempt on profile save :: caller={} tried to save target={}",
+                    callerUserId, dto.getUserId());
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        logger.info("SaveUserProfile :: caller={} saving own profile", callerUserId);
 
         userService.saveUserProfile(dto);
 
@@ -111,7 +135,26 @@ public class UserController {
      */
     @PostMapping("/assign-roles")
     public ResponseEntity<?> assignRoles(
-            @RequestBody UserRoleRequest request) {
+            @Valid @RequestBody UserRoleRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        // Fixes VULN-ROLE-001/002/003: same ownership-check pattern already
+        // used above for notifications and account deletion in this file.
+        if (!callerUserId.equals(request.getUserId())) {
+            logger.warn("Blocked IDOR attempt on role assignment :: caller={} tried to change roles for target={}",
+                    callerUserId, request.getUserId());
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        // Fixes VULN-ROLE-006
+        if (!rateLimitService.tryConsumeRoleAssignment(callerUserId)) {
+            throw new RateLimitExceededException(
+                    "Too many role-assignment attempts. Please wait a few minutes and try again.");
+        }
+
+        logger.info("AssignRoles :: caller={} rolesRequested={}", callerUserId, request.getRoles());
 
         userService.updateUserRoles(
                 request.getUserId(),
@@ -119,7 +162,7 @@ public class UserController {
         );
 
         return ResponseEntity.ok(
-                "Roles updated successfully"
+                Map.of("message", "Roles updated successfully")
         );
     }
 
@@ -128,16 +171,30 @@ public class UserController {
     /**
      * VIEW PROFILE
      */
+    /**
+     * VIEW PROFILE
+     */
     @GetMapping("/{viewerUserId}/view/{targetUserId}")
     public ResponseEntity<UserDetailsDTO> viewUserProfile(
             @PathVariable String viewerUserId,
-            @PathVariable String targetUserId) {
+            @PathVariable String targetUserId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        // Fixes VULN-STU-002/004/006: endpoint had no ownership check, letting
+        // any authenticated user charge ANY wallet by supplying a different
+        // viewerUserId, and accepted the path params without restriction.
+        if (callerUserId == null || !callerUserId.equals(viewerUserId)) {
+            logger.warn("Blocked IDOR attempt on profile view/wallet charge :: caller={} tried to view as viewer={} target={}",
+                    callerUserId, viewerUserId, targetUserId);
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        logger.info("ViewUserProfile :: caller={} viewing target={}", callerUserId, targetUserId);
 
         return ResponseEntity.ok(
-                userService.viewUserProfile(
-                        viewerUserId,
-                        targetUserId
-                )
+                userService.viewUserProfile(viewerUserId, targetUserId)
         );
     }
 
@@ -161,29 +218,36 @@ public class UserController {
      */
     @GetMapping("/notifications/{receiverUserId}")
     public ResponseEntity<List<NotificationDTO>> getNotifications(
-            @PathVariable String receiverUserId) {
+            @PathVariable String receiverUserId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        return ResponseEntity.ok(
-                userService.getNotifications(receiverUserId)
-        );
+        String callerUserId = jwt.getSubject();
+        logger.info("Received notifications request :: caller={}, target={}", callerUserId, receiverUserId);
+
+        if (!callerUserId.equals(receiverUserId)) {
+            logger.warn("Blocked IDOR attempt on notifications :: caller={} tried to read notifications for target={}",
+                    callerUserId, receiverUserId);
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        return ResponseEntity.ok(userService.getNotifications(receiverUserId));
     }
 
     /**
      * CONSUME NOTIFICATION
      */
     @PutMapping("/notifications/{notificationId}/consume")
-    public ResponseEntity<Map<String, Object>> consumeNotification(
-            @PathVariable Long notificationId) {
+    public ResponseEntity<?> consumeNotification(
+            @PathVariable Long notificationId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        userService.consumeNotification(notificationId);
+        String callerUserId = jwt.getSubject();
+        logger.info("Received notification consume request :: caller={}, notificationId={}",
+                callerUserId, notificationId);
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "success", true,
-                        "message",
-                        "Notification consumed successfully"
-                )
-        );
+        userService.consumeNotification(callerUserId, notificationId);
+
+        return ResponseEntity.ok(Map.of("message", "Notification marked as read"));
     }
 
     /**
@@ -233,7 +297,7 @@ public class UserController {
     )
     public ResponseEntity<?> saveJobSeekerProfile(
             @RequestPart("profile") JobSeekerProfileDTO dto)
-             {
+    {
 
         try {
 
@@ -343,6 +407,34 @@ public class UserController {
         logger.info("Account deleted successfully :: userId={}", userId);
 
         return ResponseEntity.ok(Map.of("message", "Account Deleted Successfully"));
+    }
+    @PostMapping("/upload-photo")
+    public ResponseEntity<String> uploadProfilePhoto(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam("userId") String userId,
+            @AuthenticationPrincipal Jwt jwt) throws IOException {
+
+        String callerUserId = jwt.getSubject();
+        if (!callerUserId.equals(userId)) {
+            logger.warn("Blocked IDOR attempt on photo upload :: caller={} tried to upload for target={}",
+                    callerUserId, userId);
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        if (file.getSize() > 20 * 1024) {
+            throw new InvalidRequestException("Profile photo must be less than 20 KB.");
+        }
+
+        String contentType = file.getContentType();
+        if (contentType == null || !(contentType.equals("image/jpeg") || contentType.equals("image/png"))) {
+            throw new InvalidRequestException("Only JPG and PNG images are allowed.");
+        }
+
+        String s3Key = s3Service.uploadProfilePhoto(file, userId);
+
+        logger.info("Profile photo uploaded :: userId={}", userId);
+
+        return ResponseEntity.ok(s3Key);
     }
 
 }

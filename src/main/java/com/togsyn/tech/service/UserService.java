@@ -8,7 +8,10 @@ import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.JobSeekerProfileMapper;
 import com.togsyn.tech.utility.KeycloakUtility;
+import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.jspecify.annotations.NullMarked;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,11 +29,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Map;
-import java.util.HashMap;
-
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 import com.togsyn.tech.service.S3Service;
 
@@ -185,8 +184,8 @@ public class UserService {
         profile.setResumeS3Key(dto.getResumeS3Key());
         profile.setProfileUpdatedAt(LocalDateTime.now());
 
-       String resumeUrl =
-               s3Service.generatePublicLink(dto.getResumeS3Key());
+        String resumeUrl =
+                s3Service.generatePublicLink(dto.getResumeS3Key());
 
         profile.setResumeUrl(resumeUrl);
         if (dto.getResumeS3Key() != null
@@ -287,16 +286,12 @@ public class UserService {
         return userDetailsRepository.findByUserId(userId);
     }
 
+    // UserService.updateBasicInfo — defensive check even though @Valid should catch it first
     private void updateBasicInfo(UserDetails user, UserDetailsDTO dto) {
-
         user.setFirstName(dto.getFirstName());
-
         user.setLastName(dto.getLastName());
-
         user.setPhone(dto.getPhone());
-
-        user.setProfilePhoto(dto.getProfilePhoto());
-
+        user.setProfilePhoto(dto.getProfilePhoto());   // now an S3 key, e.g. "profile-photos/<userId>/<uuid>.jpg"
         user.setActive(true);
     }
 
@@ -330,33 +325,123 @@ public class UserService {
         user.setAddress(address);
     }
 
-    private void saveRoles(UserDetails user, List<String> roles) {
-        if (roles == null || roles.isEmpty()) {
+    /**
+     * ROLE-002 root cause fix: the previous version did
+     * user.getUserRoles().clear() then re-inserted EVERY requested role,
+     * including ones the user already had. That re-insert of an
+     * already-existing (user_id, role_id) row is exactly what produced the
+     * duplicate-key violation at commit time (ROLE-003's 500 — the violation
+     * surfaces outside repository method boundaries during flush/commit, so
+     * it bypasses GlobalExceptionHandler's specific DataIntegrityViolation
+     * handler and falls through to the generic 500 handler).
+     *
+     * This version diffs requested vs. existing roles and only touches what
+     * actually changed, and explicitly deletes removed assignments via the
+     * repository rather than relying on collection-clear + cascade, so it's
+     * correct regardless of the UserRole/UserDetails orphanRemoval config.
+     */
+    private void saveRoles(UserDetails user, List<String> requestedRoleCodes) {
+
+        if (requestedRoleCodes == null || requestedRoleCodes.isEmpty()) {
+            // Fixes ROLE-006: previously silently returned (no-op) instead
+            // of rejecting an attempt to leave the user with zero roles.
+            throw new IllegalArgumentException("At least one role must remain assigned.");
+        }
+
+        List<Role> requestedRoles = requestedRoleCodes.stream()
+                .distinct()
+                .map(code -> roleRepository.findByRoleCode(code)
+                        // Fixes ROLE-009 (bare RuntimeException landing on
+                        // the catch-all 500 handler)
+                        .orElseThrow(() -> new RoleNotFoundException("Invalid role: " + code)))
+                .toList();
+
+        java.util.Set<Role> existingRoles = user.getUserRoles().stream()
+                .map(UserRole::getRole)
+                .collect(java.util.stream.Collectors.toSet());
+        java.util.Set<Role> requestedRoleSet = new java.util.HashSet<>(requestedRoles);
+
+        List<Role> rolesToAdd = requestedRoleSet.stream()
+                .filter(r -> !existingRoles.contains(r))
+                .toList();
+
+        List<UserRole> assignmentsToRemove = user.getUserRoles().stream()
+                .filter(ur -> !requestedRoleSet.contains(ur.getRole()))
+                .toList();
+
+        if (rolesToAdd.isEmpty() && assignmentsToRemove.isEmpty()) {
+            // Idempotent no-op — also makes an accidental double Save click
+            // (ROLE-007) harmless instead of erroring on the second click.
+            logger.info("SaveRoles :: no-op, roles unchanged for userId:{}", user.getUserId());
             return;
         }
-        user.getUserRoles().clear();
-        for (String roleName : roles) {
-            Role role = roleRepository.findByRoleCode(roleName).orElseThrow(() -> new RuntimeException(roleName + " role not found"));
+
+        logger.info("SaveRoles :: userId:{} adding={} removing={}",
+                user.getUserId(),
+                rolesToAdd.stream().map(Role::getRoleCode).toList(),
+                assignmentsToRemove.stream().map(a -> a.getRole().getRoleCode()).toList());
+
+        // Keycloak first, DB second, with compensation on failure — same
+        // pattern as SignUpService's Keycloak-then-DB compensating rollback.
+        // Fixes ROLE-001: role names are normalized via KeycloakRoleMapper
+        // before being sent to Keycloak (e.g. "role_student" -> "student"),
+        // and KeycloakService now throws instead of the old
+        // updateKeycloakRole's silent catch-and-swallow, so a mismatch is
+        // surfaced instead of quietly leaving Keycloak out of sync.
+        List<String> keycloakRolesAdded = new ArrayList<>();
+        try {
+            for (Role role : rolesToAdd) {
+                String kcRole = com.togsyn.tech.utility.KeycloakRoleMapper.toKeycloakRoleName(role.getRoleCode());
+                keycloakService.addRealmRoleToUser(user.getUserId(), kcRole);
+                keycloakRolesAdded.add(kcRole);
+            }
+            for (UserRole assignment : assignmentsToRemove) {
+                String kcRole = com.togsyn.tech.utility.KeycloakRoleMapper.toKeycloakRoleName(
+                        assignment.getRole().getRoleCode());
+                keycloakService.removeRealmRoleFromUser(user.getUserId(), kcRole);
+            }
+        } catch (Exception ex) {
+            logger.error("SaveRoles :: Keycloak sync failed for userId:{}, compensating {} added roles",
+                    user.getUserId(), keycloakRolesAdded.size(), ex);
+            for (String addedRole : keycloakRolesAdded) {
+                try {
+                    keycloakService.removeRealmRoleFromUser(user.getUserId(), addedRole);
+                } catch (Exception compensationEx) {
+                    logger.error("SaveRoles :: compensation FAILED removing role={} for userId={}. " +
+                                    "Manual reconciliation required.",
+                            addedRole, user.getUserId(), compensationEx);
+                }
+            }
+            throw new KeycloakException("Failed to synchronize roles with identity provider", ex);
+        }
+
+        // DB write — explicit repository delete instead of collection-clear,
+        // so removal is guaranteed regardless of orphanRemoval config.
+        if (!assignmentsToRemove.isEmpty()) {
+            userRoleRepository.deleteAll(assignmentsToRemove);
+            user.getUserRoles().removeAll(assignmentsToRemove);
+        }
+
+        for (Role role : rolesToAdd) {
             UserRole userRole = new UserRole();
             userRole.setUserDetails(user);
             userRole.setRole(role);
             user.getUserRoles().add(userRole);
-            updateKeycloakRole(user.getEmail(), roleName);
         }
     }
 
     @Transactional
     public void updateUserRoles(String userId,
-            List<String> roles) {
+                                List<String> roles) {
 
         UserDetails user =
                 userDetailsRepository
                         .findByUserId(userId);
 
         if (user == null) {
-            throw new RuntimeException(
-                    "User not found"
-            );
+            // Fixes ROLE-009: was a bare RuntimeException, landing on the
+            // catch-all 500 handler instead of the existing 404 mapping.
+            throw new UserNotFoundException("User not found: " + userId);
         }
 
         saveRoles(user, roles);
@@ -412,6 +497,10 @@ public class UserService {
         List<TeacherProfileSkill> entities = new ArrayList<>();
 
         for (TeacherProfileSkillDTO dto : skills) {
+            if (dto.getSubSkillId() == null) {
+                logger.warn("Skipped teacher skill entry with null subSkillId: : profileId={}", profile.getId());
+                continue;
+            }
 
             SubSkill subSkill = subSkillRepository.findById(dto.getSubSkillId()).orElseThrow(() -> new RuntimeException("SubSkill not found"));
 
@@ -470,6 +559,10 @@ public class UserService {
                 profile.getId());
         List<StudentProfileInterest> entities = new ArrayList<>();
         for (StudentProfileInterestDTO dto : interests) {
+            if (dto.getSubSkillId() == null){
+                logger.warn("Skipped student interest entry with null subSkillId :: profileId={}", profile.getId());
+                continue;
+            }
             SubSkill subSkill = subSkillRepository.findById(dto.getSubSkillId())
                     .orElseThrow(() ->
                             new RuntimeException("SubSkill not found"));
@@ -759,128 +852,114 @@ public class UserService {
         Specification<UserDetails> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
             /** ROLE FILTER*/
-            predicates.add(cb.equal(cb.lower(root.join("userRoles")
-                                    .join("role")
-                                    .get("roleName")
-                            ),
-                            oppositeRole.toLowerCase()
-                    )
-            );
+            predicates.add(cb.equal(
+                    cb.lower(root.join("userRoles").join("role").get("roleName")),
+                    oppositeRole.toLowerCase()
+            ));
+
             /*
              * PROFILE COMPLETION FILTER
              */
+            Join<UserDetails, ?> profileJoin = null;
+
             if ("STUDENT".equalsIgnoreCase(oppositeRole)) {
                 predicates.add(cb.isNotNull(root.get("studentProfile")));
-                predicates.add(cb.isTrue(root.join("studentProfile")
-                                .get("active")));
+                profileJoin = root.join("studentProfile");
+                predicates.add(cb.isTrue(profileJoin.get("active")));
             }
 
             if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
-
                 predicates.add(cb.isNotNull(root.get("teacherProfile")));
-
-                predicates.add(cb.isTrue(root.join("teacherProfile")
-                                        .get("active")));
+                profileJoin = root.join("teacherProfile");
+                predicates.add(cb.isTrue(profileJoin.get("active")));
             }
-            predicates.add(cb.or(cb.isNull(root.get("deleted")),
-                            cb.isFalse(root.get("deleted"))));
-
+            predicates.add(cb.or(cb.isNull(root.get("deleted")), cb.isFalse(root.get("deleted"))));
 
             /** ACTIVE FILTER*/
-            if (filters.containsKey("active")) {
+            if (filters.containsKey("active") && !filters.get("active").isBlank()) {
                 predicates.add(cb.equal(root.get("active"), Boolean.parseBoolean(filters.get("active"))));
             }
-            /* * COUNTRY FILTER*/
-            if (filters.containsKey("country")) {
+            /** COUNTRY / STATE / CITY FILTERS — unchanged, already correct */
+            if (filters.containsKey("country") && !filters.get("country").isBlank()) {
                 predicates.add(cb.equal(root.join("address").get("countryCode"), filters.get("country")));
             }
-            /** STATE FILTER*/
-            if (filters.containsKey("state")) {
+            if (filters.containsKey("state") && !filters.get("state").isBlank()) {
                 predicates.add(cb.equal(root.join("address").get("stateCode"), filters.get("state")));
             }
-            /** CITY FILTER*/
-            if (filters.containsKey("city")) {
+            if (filters.containsKey("city") && !filters.get("city").isBlank()) {
                 predicates.add(cb.equal(root.join("address").get("city"), filters.get("city")));
             }
+            /** GENDER FILTER — new. Reuses the profileJoin captured above. */
+            if (filters.containsKey("gender") && !filters.get("gender").isBlank() && profileJoin != null) {
+                logger.info("Applying gender filter :: gender={}", filters.get("gender"));
+                predicates.add(cb.equal(cb.lower(profileJoin.get("gender")), filters.get("gender").toLowerCase()));
+            }
+            /** SKILL FILTER (category-level) — new. Correlated subquery since UserDetails
+             *  has no direct mapped path to TeacherProfileSkill / StudentProfileInterest. */
+            if (filters.containsKey("skill") && !filters.get("skill").isBlank()) {
+                Long skillId = parseLongFilter("skill", filters.get("skill"));
+                logger.info("Applying skill filter :: skillId={}", skillId);
+
+                if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
+                    Subquery<Long> sub = query.subquery(Long.class);
+                    Root<TeacherProfileSkill> subRoot = sub.from(TeacherProfileSkill.class);
+                    sub.select(subRoot.get("teacherProfile").get("id"))
+                            .where(cb.equal(subRoot.get("subSkill").get("skill").get("id"), skillId));
+                    predicates.add(root.join("teacherProfile").get("id").in(sub));
+                } else {
+                    Subquery<Long> sub = query.subquery(Long.class);
+                    Root<StudentProfileInterest> subRoot = sub.from(StudentProfileInterest.class);
+                    sub.select(subRoot.get("studentProfile").get("id"))
+                            .where(cb.equal(subRoot.get("subSkill").get("skill").get("id"), skillId));
+                    predicates.add(root.join("studentProfile").get("id").in(sub));
+                }
+            }
+
+            /** SUBSKILL FILTER (multi-select) — new. Comma-separated ids from the frontend. */
+            if (filters.containsKey("subskills") && !filters.get("subskills").isBlank()) {
+                List<Long> subSkillIds = parseLongListFilter("subskills", filters.get("subskills"));
+                logger.info("Applying subskill filter :: subSkillIds={}", subSkillIds);
+
+                if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
+                    Subquery<Long> sub = query.subquery(Long.class);
+                    Root<TeacherProfileSkill> subRoot = sub.from(TeacherProfileSkill.class);
+                    sub.select(subRoot.get("teacherProfile").get("id"))
+                            .where(subRoot.get("subSkill").get("id").in(subSkillIds));
+                    predicates.add(root.join("teacherProfile").get("id").in(sub));
+                } else {
+                    Subquery<Long> sub = query.subquery(Long.class);
+                    Root<StudentProfileInterest> subRoot = sub.from(StudentProfileInterest.class);
+                    sub.select(subRoot.get("studentProfile").get("id"))
+                            .where(subRoot.get("subSkill").get("id").in(subSkillIds));
+                    predicates.add(root.join("studentProfile").get("id").in(sub));
+                }
+            }
             /** CREATED DATE FILTER*/
-            if (filters.containsKey("createdOn")) {
+            if (filters.containsKey("createdOn") && !filters.get("createdOn").isBlank()) {
                 String createdOn = filters.get("createdOn");
-                LocalDateTime now =
-                        LocalDateTime.now();
+                LocalDateTime now = LocalDateTime.now();
 
                 switch (createdOn) {
-
-                    case "TODAY" -> predicates.add(
-                            cb.greaterThanOrEqualTo(
-                                    root.get("createdDate"),
-                                    now.toLocalDate()
-                                            .atStartOfDay()
-                            )
-                    );
-
-                    case "YESTERDAY" -> predicates.add(
-                            cb.between(
-                                    root.get("createdDate"),
-                                    now.minusDays(1)
-                                            .toLocalDate()
-                                            .atStartOfDay(),
-                                    now.toLocalDate()
-                                            .atStartOfDay()
-                            )
-                    );
-
-                    case "LAST_7_DAYS" -> predicates.add(
-                            cb.greaterThanOrEqualTo(
-                                    root.get("createdDate"),
-                                    now.minusDays(7)
-                            )
-                    );
-
-                    case "LAST_30_DAYS" -> predicates.add(
-                            cb.greaterThanOrEqualTo(
-                                    root.get("createdDate"),
-                                    now.minusDays(30)
-                            )
-                    );
-
-                    case "LAST_3_MONTHS" -> predicates.add(
-                            cb.greaterThanOrEqualTo(
-                                    root.get("createdDate"),
-                                    now.minusMonths(3)
-                            )
-                    );
-
-                    case "LAST_6_MONTHS" -> predicates.add(
-                            cb.greaterThanOrEqualTo(
-                                    root.get("createdDate"),
-                                    now.minusMonths(6)
-                            )
-                    );
-
-                    case "LAST_1_YEAR" -> predicates.add(
-                            cb.greaterThanOrEqualTo(
-                                    root.get("createdDate"),
-                                    now.minusYears(1)
-                            )
-                    );
-
+                    case "TODAY" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.toLocalDate().atStartOfDay()));
+                    case "YESTERDAY" -> predicates.add(cb.between(root.get("createdDate"), now.minusDays(1).toLocalDate().atStartOfDay(), now.toLocalDate().atStartOfDay()));
+                    case "LAST_7_DAYS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusDays(7)));
+                    case "LAST_30_DAYS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusDays(30)));
+                    case "LAST_3_MONTHS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusMonths(3)));
+                    case "LAST_6_MONTHS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusMonths(6)));
+                    case "LAST_1_YEAR" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusYears(1)));
                     case "CUSTOM" -> {
-
                         if (filters.containsKey("startDate")
                                 && filters.containsKey("endDate")) {
 
-                            LocalDateTime start =
-                                    LocalDate.parse(
+                            LocalDateTime start = LocalDate.parse(
                                             filters.get("startDate")
                                     ).atStartOfDay();
 
-                            LocalDateTime end =
-                                    LocalDate.parse(
+                            LocalDateTime end = LocalDate.parse(
                                             filters.get("endDate")
                                     ).atTime(LocalTime.MAX);
 
-                            predicates.add(
-                                    cb.between(
+                            predicates.add(cb.between(
                                             root.get("createdDate"),
                                             start,
                                             end
@@ -892,21 +971,34 @@ public class UserService {
             }
 
             query.distinct(true);
-
-            return cb.and(
-                    predicates.toArray(
-                            new Predicate[0]
-                    )
-            );
+            return cb.and(predicates.toArray(new Predicate[0]));
         };
 
-        Page<UserDetails> users =
-                userDetailsRepository.findAll(
-                        spec,
-                        pageable
-                );
+        Page<UserDetails> users = userDetailsRepository.findAll(spec, pageable);
 
         return users.map(this::mapToUserDTO);
+    }
+
+    private Long parseLongFilter(String filterName, String rawValue) {
+        try {
+            return Long.valueOf(rawValue.trim());
+        } catch (NumberFormatException ex) {
+            logger.warn("Invalid {} filter value rejected :: value={}", filterName, rawValue);
+            throw new InvalidRequestException("Invalid value for filter '" + filterName + "': " + rawValue);
+        }
+    }
+
+    private List<Long> parseLongListFilter(String filterName, String rawValue) {
+        try {
+            return Arrays.stream(rawValue.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .map(Long::valueOf)
+                    .toList();
+        } catch (NumberFormatException ex) {
+            logger.warn("Invalid {} filter value rejected :: value={}", filterName, rawValue);
+            throw new InvalidRequestException("Invalid value for filter '" + filterName + "': " + rawValue);
+        }
     }
 
     private UserDetailsDTO mapToUserDTO(UserDetails user) {
@@ -992,6 +1084,13 @@ public class UserService {
                             .getCountryName()
             );
         }
+        if (user.getProfilePhoto() !=null && !user.getProfilePhoto().isBlank()){
+            if (user.getProfilePhoto().startsWith("/profile-photos")){
+                dto.setProfilePhoto(s3Service.generatePublicLink(user.getProfilePhoto()));
+            }else {
+                dto.setProfilePhoto(user.getProfilePhoto());
+            }
+        }
         return dto;
     }
 
@@ -1010,8 +1109,7 @@ public class UserService {
             throw new UserNotFoundException("Viewer not found");
         }
 
-        UserDetails target =
-                userDetailsRepository.findByUserId(targetUserId);
+        UserDetails target = userDetailsRepository.findByUserId(targetUserId);
 
         if (target == null) {
 
@@ -1053,10 +1151,10 @@ public class UserService {
         boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
 
         boolean alreadyUnlocked = contactUnlockRepository
-                        .existsByUnlockedByAndTargetUser(
-                                viewer,
-                                target
-                        );
+                .existsByUnlockedByAndTargetUser(
+                        viewer,
+                        target
+                );
 
         if (alreadyUnlocked) {
             logger.info("Profile already unlocked. Viewer:{} Target:{}",
@@ -1408,16 +1506,31 @@ public class UserService {
 
         return result;
     }
+    @Transactional
+    public void consumeNotification(String callerUserId, Long notificationId) {
 
-    public void consumeNotification(Long notificationId) {
         UserNotification notification = userNotificationRepository
                 .findById(notificationId)
                 .orElseThrow(() -> {
                     logger.warn("Notification not found. notificationId:{}", notificationId);
                     return new NotificationNotFoundException("Notification not found");
                 });
+
+        // Ownership check — added at the same time this endpoint is created,
+        // so it's never exposed without it (the equivalent bug fixed in
+        // Issue A, just caught before it shipped this time).
+        String ownerUserId = notification.getReceiver() != null
+                ? notification.getReceiver().getUserId() : null;
+
+        if (ownerUserId == null || !ownerUserId.equals(callerUserId)) {
+            logger.warn("Blocked IDOR attempt on notification consume :: caller={} tried to consume " +
+                    "notificationId={} owned by={}", callerUserId, notificationId, ownerUserId);
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
         notification.setFlag("Y");
         userNotificationRepository.save(notification);
+        logger.info("Notification consumed :: notificationId={}, userId={}", notificationId, callerUserId);
     }
     @Transactional
     public void deleteAccount(String userId) {

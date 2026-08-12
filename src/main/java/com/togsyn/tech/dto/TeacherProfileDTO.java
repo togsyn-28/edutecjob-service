@@ -3,6 +3,7 @@ package com.togsyn.tech.dto;
 import java.math.BigDecimal;
 import java.util.List;
 
+import jakarta.validation.Valid;
 import lombok.Data;
 
 @Data
@@ -37,6 +38,6 @@ public class TeacherProfileDTO {
     private AddressDTO address;
 
     private String languagesKnown;
-
+    @Valid
     private List<TeacherProfileSkillDTO> skills;
 }

@@ -100,4 +100,25 @@ public class S3Service {
 
         return presignedRequest.url().toString();
     }
+    public String uploadProfilePhoto(MultipartFile file, String userId) throws IOException {
+
+        String extension = getExtension(file.getOriginalFilename());
+
+        String key = String.format(
+                "profile-photos/%s/%s.%s",
+                userId,
+                UUID.randomUUID(),
+                extension
+        );
+
+        PutObjectRequest request = PutObjectRequest.builder()
+                .bucket(bucketName)
+                .key(key)
+                .contentType(file.getContentType())
+                .build();
+
+        s3Client.putObject(request, RequestBody.fromBytes(file.getBytes()));
+
+        return key;
+    }
 }

@@ -1,5 +1,6 @@
 package com.togsyn.tech.dto;
 
+import jakarta.validation.Valid;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -33,6 +34,6 @@ public class StudentProfileDTO {
     private String budgetType;
 
     private String headLine;
-
+    @Valid
     private List<StudentProfileInterestDTO> interests;
 }

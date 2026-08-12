@@ -272,6 +272,42 @@ public class CategoryFieldController {
         );
 
     }
+    @PutMapping("/profile/status")
+    public ResponseEntity<?> updateProfileStatus(
+            @Valid @RequestBody ProfileStatusDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        log.info("Received profile status update request :: caller={}, role={}, active={}",
+                callerUserId, dto.getRole(), dto.getActive());
+
+//        verifyCallerHasRole(jwt, dto.getRole());
+
+        categoryFieldService.updateProfileStatus(callerUserId, dto);
+
+        log.info("Profile status updated successfully :: userId={}", callerUserId);
+
+        return ResponseEntity.ok(Map.of("message", "Profile Status Updated Successfully"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void verifyCallerHasRole(Jwt jwt, String claimedRole) {
+        Map<String, Object> realmAccess = jwt.getClaim("realm_access");
+        List<String> roles = realmAccess != null
+                ? (List<String>) realmAccess.getOrDefault("roles", List.of())
+                : List.of();
+        log.info("JWT realm_access = {}", realmAccess);
+        log.info("JWT roles = {}", roles);
+        log.info("Claimed role = {}", claimedRole);
+        boolean hasRole = roles.stream().anyMatch(r -> r.equalsIgnoreCase(claimedRole));
+
+        if (!hasRole) {
+            log.warn("Blocked role-mismatch attempt :: caller={} claimed role={} but does not hold it",
+                    jwt.getSubject(), claimedRole);
+            throw new UnauthorizedAccessException("Caller does not hold claimed role: " + claimedRole);
+        }
+    }
 
 
     @GetMapping("/candidate-profile/{profileId}")

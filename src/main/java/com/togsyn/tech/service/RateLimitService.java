@@ -26,6 +26,11 @@ public class RateLimitService {
 
     private static final Logger logger = LoggerFactory.getLogger(RateLimitService.class);
 
+    private static final int MAX_ROLE_ASSIGNMENTS_PER_USER = 5;
+    private static final Duration ROLE_ASSIGNMENT_WINDOW = Duration.ofMinutes(5);
+
+    private final ConcurrentHashMap<String, Deque<Instant>> roleAssignmentHits = new ConcurrentHashMap<>();
+
     private static final int MAX_PER_EMAIL = 3;
     private static final Duration EMAIL_WINDOW = Duration.ofMinutes(15);
 
@@ -43,6 +48,15 @@ public class RateLimitService {
         boolean ipOk = consume(ipHits, ipKey, MAX_PER_IP, IP_WINDOW);
 
         return emailOk && ipOk;
+    }
+    /**
+     * Rate limit for role-assignment attempts (VULN-ROLE-006 fix), keyed by
+     * the authenticated acting user's id rather than email/IP, since this
+     * endpoint is behind auth and the caller identity is already verified.
+     */
+    public boolean tryConsumeRoleAssignment(String actingUserId) {
+        String key = actingUserId == null ? "unknown" : actingUserId;
+        return consume(roleAssignmentHits, key, MAX_ROLE_ASSIGNMENTS_PER_USER, ROLE_ASSIGNMENT_WINDOW);
     }
 
     private boolean consume(ConcurrentHashMap<String, Deque<Instant>> store, String key,
@@ -73,9 +87,10 @@ public class RateLimitService {
         Instant cutoff = Instant.now().minus(Duration.ofHours(1));
         int emailRemoved = evictStale(emailHits, cutoff);
         int ipRemoved = evictStale(ipHits, cutoff);
-        if (emailRemoved > 0 || ipRemoved > 0) {
-            logger.info("Rate limiter cleanup removed {} stale email keys and {} stale IP keys",
-                    emailRemoved, ipRemoved);
+        int roleAssignmentRemoved = evictStale(roleAssignmentHits, cutoff);
+        if (emailRemoved > 0 || ipRemoved > 0 || roleAssignmentRemoved > 0) {
+            logger.info("Rate limiter cleanup removed {} stale email keys, {} stale IP keys, {} stale role-assignment keys",
+                    emailRemoved, ipRemoved, roleAssignmentRemoved);
         }
     }
 
