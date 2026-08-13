@@ -87,18 +87,12 @@ public class CategoryFieldController {
 
     @PostMapping("/job")
     public ResponseEntity<?> saveJob(
-            @RequestBody JobDTO dto) {
+            @RequestBody JobDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        Long jobId =
-                categoryFieldService
-                        .saveJob(dto);
+        Long jobId = categoryFieldService.saveJob(dto, jwt.getSubject());
 
-        return ResponseEntity.ok(
-                Map.of(
-                        "jobId",
-                        jobId
-                )
-        );
+        return ResponseEntity.ok(Map.of("jobId", jobId));
     }
 
 
@@ -181,44 +175,23 @@ public class CategoryFieldController {
     @GetMapping("/matching-candidates")
     public ResponseEntity<?> getMatchingCandidates(
 
-            @RequestParam String userId,
+            @RequestParam(required = false) Long jobId,
+            @RequestParam(required = false) List<String> skills,
+            @RequestParam(required = false) List<String> locations,
+            @RequestParam(required = false) String experienceRange,
+            @RequestParam(required = false) String profileUpdated,
+            @RequestParam(required = false) Long noticePeriodId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @AuthenticationPrincipal Jwt jwt) {
 
-            @RequestParam(required = false)
-            List<String> skills,
-
-            @RequestParam(required = false)
-            List<String> locations,
-
-           @RequestParam(required = false)
-           String experienceRange,
-
-            @RequestParam(required = false)
-            String profileUpdated,
-
-            @RequestParam(required = false)
-            Long noticePeriodId,
-
-            @RequestParam(defaultValue = "0")
-            int page,
-
-            @RequestParam(defaultValue = "10")
-            int size
-
-    ) {
+        String callerUserId = jwt.getSubject();
 
         return ResponseEntity.ok(
                 categoryFieldService.getMatchingCandidates(
-                        userId,
-                        skills,
-                        locations,
-                        experienceRange,
-                        profileUpdated,
-                        noticePeriodId,
-                        page,
-                        size
-                )
+                        callerUserId, jobId, skills, locations, experienceRange,
+                        profileUpdated, noticePeriodId, page, size)
         );
-
     }
 
     @GetMapping("/applied-jobs/{userId}")
@@ -243,35 +216,22 @@ public class CategoryFieldController {
 
     @PutMapping("/job/activate/{jobId}")
     public ResponseEntity<?> activateJob(
-            @PathVariable Long jobId) {
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        categoryFieldService
-                .activateJob(jobId);
-
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Job Activated Successfully"
-                )
-        );
-
+        categoryFieldService.activateJob(jobId, jwt.getSubject());
+        return ResponseEntity.ok(Map.of("message", "Job Activated Successfully"));
     }
 
     @PutMapping("/job/deactivate/{jobId}")
     public ResponseEntity<?> deactivateJob(
-            @PathVariable Long jobId) {
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        categoryFieldService
-                .deactivateJob(jobId);
-
-        return ResponseEntity.ok(
-                Map.of(
-                        "message",
-                        "Job Deactivated Successfully"
-                )
-        );
-
+        categoryFieldService.deactivateJob(jobId, jwt.getSubject());
+        return ResponseEntity.ok(Map.of("message", "Job Deactivated Successfully"));
     }
+
     @PutMapping("/profile/status")
     public ResponseEntity<?> updateProfileStatus(
             @Valid @RequestBody ProfileStatusDTO dto,
@@ -312,23 +272,14 @@ public class CategoryFieldController {
 
     @GetMapping("/candidate-profile/{profileId}")
     public ResponseEntity<?> getCandidateProfile(
-
             @PathVariable Long profileId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-            @RequestParam String recruiterUserId
-
-    ) {
+        String recruiterUserId = jwt.getSubject();
 
         return ResponseEntity.ok(
-
-                categoryFieldService
-                        .getCandidateProfile(
-                                profileId,
-                                recruiterUserId
-                        )
-
+                categoryFieldService.getCandidateProfile(profileId, recruiterUserId)
         );
-
     }
 
     @GetMapping("/selected-category/{userId}")

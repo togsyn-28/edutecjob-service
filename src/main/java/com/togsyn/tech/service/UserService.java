@@ -156,9 +156,7 @@ public class UserService {
         if (userDetails == null) {
             throw new RuntimeException("User not found");
         }
-        System.out.println(
-                "METHOD 1 CALLED"
-        );
+
 
 
       /*  JobSeekerProfile profile;
@@ -196,6 +194,12 @@ public class UserService {
                     LocalDateTime.now()
             );
 
+        }
+        if (dto.getPhone() != null && !dto.getPhone().isBlank()
+                && !dto.getPhone().equals(userDetails.getPhone())) {
+
+            userDetails.setPhone(dto.getPhone());
+            userDetailsRepository.save(userDetails);
         }
 
         profile.getJobSeekerSkill().clear();

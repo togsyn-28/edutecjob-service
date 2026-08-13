@@ -21,6 +21,8 @@ public class JobSeekerProfileDTO {
 
     private String aboutMe;
 
+    private String phone;
+
     private String resumeUrl;
 
     private Integer profileViews;

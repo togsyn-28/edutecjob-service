@@ -281,20 +281,28 @@ public class CategoryFieldService {
                     .save(data);
         }
     }
+    @Transactional
+    public Long saveJob(JobDTO dto, String callerUserId) {
 
-    public Long saveJob(JobDTO dto) {
-        System.out.println("JOB ID = " + dto.getId());
         Job job;
-        if (dto.getId()!=null){
+
+        if (dto.getId() != null) {
+
             job = jobRepository.findById(dto.getId())
-                    .orElseThrow();
+                    .orElseThrow(() -> new JobNotFoundException("Job not found: " + dto.getId()));
+
+            if (!job.getCreatedByUserId().equals(callerUserId)) {
+                log.warn("Blocked IDOR attempt on job save :: caller={} job={} owner={}",
+                        callerUserId, dto.getId(), job.getCreatedByUserId());
+                throw new UnauthorizedAccessException("Caller does not own this job");
+            }
+
         } else {
             job = new Job();
             job.setCreatedAt(LocalDateTime.now());
+            job.setCreatedByUserId(callerUserId);
             job.setActive(true);
         }
-
-
 
         job.setTitle(dto.getTitle());
         job.setCategoryId(dto.getCategoryId());
@@ -309,17 +317,6 @@ public class CategoryFieldService {
         job.setNoticePeriodId(dto.getNoticePeriodId());
         job.setOpenings(dto.getOpenings());
         job.setDescription(dto.getDescription());
-
-        job.setActive(true);
-        job.setCreatedAt(LocalDateTime.now());
-
-        if (dto.getUserId() != null) {
-
-            job.setCreatedByUserId(
-                    dto.getUserId()
-            );
-
-        }
 
         Job savedJob = jobRepository.save(job);
 
@@ -637,6 +634,7 @@ public class CategoryFieldService {
 
     public List<Map<String, Object>> getMatchingCandidates(
             String userId,
+            Long jobId,
             List<String> skills,
             List<String> locations,
             String experienceRange,
@@ -672,14 +670,27 @@ public class CategoryFieldService {
 
         }
 
-        Job latestJob = jobRepository
-                        .findTopByCreatedByUserIdOrderByCreatedAtDesc(
-                                userId
-                        );
-        if (latestJob == null){
+        Job targetJob;
+        if (jobId != null){
+            targetJob= jobRepository.findById(jobId)
+                    .filter(j ->j.getCreatedByUserId().equals(userId))
+                    .orElseThrow(()->{
+                        log.warn("Blocked IDOR attempt on matching-candidates :: caller ={}",
+                                userId,jobId);
+                        return new UnauthorizedAccessException("Job not found or not owned by caller");
+                    });
+
+        } else {
+            targetJob = jobRepository.findTopByCreatedByUserIdOrderByCreatedAtDesc(userId);
+
+        }
+        if (targetJob == null){
             return List.of();
         }
-        Long categoryId = latestJob.getCategoryId();
+        Long categoryId = targetJob.getCategoryId();
+
+
+
         boolean filtersApplied =
 
                 (skills != null && !skills.isEmpty())
@@ -1012,33 +1023,35 @@ public class CategoryFieldService {
     }
 
     @Transactional
-    public void activateJob(
-            Long jobId) {
+    public void activateJob(Long jobId, String callerUserId) {
 
-        Job job =
-                jobRepository
-                        .findById(jobId)
-                        .orElseThrow();
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
+
+        if (!job.getCreatedByUserId().equals(callerUserId)) {
+            log.warn("Blocked IDOR attempt on job activate :: caller={} job={} owner={}",
+                    callerUserId, jobId, job.getCreatedByUserId());
+            throw new UnauthorizedAccessException("Caller does not own this job");
+        }
 
         job.setActive(true);
-
         jobRepository.save(job);
-
     }
 
     @Transactional
-    public void deactivateJob(
-            Long jobId) {
+    public void deactivateJob(Long jobId, String callerUserId) {
 
-        Job job =
-                jobRepository
-                        .findById(jobId)
-                        .orElseThrow();
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
+
+        if (!job.getCreatedByUserId().equals(callerUserId)) {
+            log.warn("Blocked IDOR attempt on job deactivate :: caller={} job={} owner={}",
+                    callerUserId, jobId, job.getCreatedByUserId());
+            throw new UnauthorizedAccessException("Caller does not own this job");
+        }
 
         job.setActive(false);
-
         jobRepository.save(job);
-
     }
 
     private static final List<String> ALLOWED_ROLES = List.of(
