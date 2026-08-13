@@ -15,6 +15,7 @@ import jakarta.persistence.criteria.Subquery;
 import org.jspecify.annotations.NullMarked;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -1097,180 +1098,120 @@ public class UserService {
     @Transactional
     public UserDetailsDTO viewUserProfile(String viewerUserId, String targetUserId) {
 
-        logger.info("Viewer:{} requested profile of:{}", viewerUserId, targetUserId
-        );
+        logger.info("Viewer:{} requested profile of:{}", viewerUserId, targetUserId);
+
+        if (viewerUserId.equals(targetUserId)) {
+            logger.info("Self-view detected, skipping charge. userId:{}", viewerUserId);
+            UserDetails self = userDetailsRepository.findByUserId(viewerUserId);
+            if (self == null) {
+                logger.warn("Viewer not found for userId:{}", viewerUserId);
+                throw new UserNotFoundException("Viewer not found");
+            }
+            return mapToUserDTO(self);
+        }
 
         UserDetails viewer = userDetailsRepository.findByUserId(viewerUserId);
-
         if (viewer == null) {
-
             logger.warn("Viewer not found for userId:{}", viewerUserId);
-
             throw new UserNotFoundException("Viewer not found");
         }
 
         UserDetails target = userDetailsRepository.findByUserId(targetUserId);
-
         if (target == null) {
-
-            logger.warn(
-                    "Target user not found for userId:{}",
-                    targetUserId
-            );
-
-            throw new UserNotFoundException(
-                    "Target user not found"
-            );
+            logger.warn("Target user not found for userId:{}", targetUserId);
+            throw new UserNotFoundException("Target user not found");
         }
 
-        Wallet viewerWallet = walletRepository.findByUserDetails_Id(viewer.getId());
-
-        if (viewerWallet == null) {
-
-            logger.warn("Wallet not found for viewer:{}", viewerUserId);
-
-            throw new WalletNotFoundException("Wallet not found for viewer");
-        }
-
-        String viewerCountry =
-                resolveCountryName(
-                        viewer.getAddress() != null
-                                ? viewer.getAddress().getCountryCode()
-                                : null
-                );
-
-        String targetCountry =
-                resolveCountryName(
-                        target.getAddress() != null
-                                ? target.getAddress().getCountryCode()
-                                : null
-                );
-
-        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry);
-
-        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
-
-        boolean alreadyUnlocked = contactUnlockRepository
-                .existsByUnlockedByAndTargetUser(
-                        viewer,
-                        target
-                );
-
+        boolean alreadyUnlocked = contactUnlockRepository.existsByUnlockedByAndTargetUser(viewer, target);
         if (alreadyUnlocked) {
-            logger.info("Profile already unlocked. Viewer:{} Target:{}",
-                    viewerUserId,
-                    targetUserId
-            );
-
+            logger.info("Profile already unlocked. Viewer:{} Target:{}", viewerUserId, targetUserId);
+            recordView(viewer, target);
             return mapToUserDTO(target);
         }
-        double amountCharged = 0;
+
+        Wallet viewerWallet = walletRepository.findByUserDetails_IdForUpdate(viewer.getId())
+                .orElseThrow(() -> {
+                    logger.warn("Wallet not found for viewer:{}", viewerUserId);
+                    return new WalletNotFoundException("Wallet not found for viewer");
+                });
+
+        String viewerCountry = resolveCountryName(
+                viewer.getAddress() != null ? viewer.getAddress().getCountryCode() : null);
+        String targetCountry = resolveCountryName(
+                target.getAddress() != null ? target.getAddress().getCountryCode() : null);
+
+        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry);
+        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
+
+        BigDecimal amountCharged;
         if (viewerIsIndian && targetIsIndian) {
-
-            if (viewerWallet.getBalance() < 10) {
-
-                throw new InsufficientBalanceException(
-                        "Need at least ₹10 to view Indian profiles."
-                );
-            }
-            amountCharged = 10;
-            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged);
-
+            amountCharged = new BigDecimal("10");
         } else if (viewerIsIndian) {
-
-            if (viewerWallet.getBalance() < 20) {
-
-                throw new InsufficientBalanceException(
-                        "Need at least ₹20 to view foreign profiles."
-                );
-            }
-            amountCharged = 20;
-            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged);
-
+            amountCharged = new BigDecimal("20");
         } else if (targetIsIndian) {
-
-            if (viewerWallet.getBalance() < 1) {
-
-                throw new InsufficientBalanceException(
-                        "Need at least $1 to view Indian profiles."
-                );
-            }
-            amountCharged=10;
-            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged);
-
+            amountCharged = new BigDecimal("10"); // fixed: threshold now matches charge
         } else {
-
-            if (viewerWallet.getBalance() < 20) {
-
-                throw new InsufficientBalanceException(
-                        "Need at least $20 to view foreign profiles."
-                );
-            }
-            amountCharged = 20;
-
-            viewerWallet.setBalance(viewerWallet.getBalance() - amountCharged
-            );
+            amountCharged = new BigDecimal("20");
         }
 
+        if (viewerWallet.getBalance().compareTo(amountCharged) < 0) {
+            logger.warn("Insufficient balance for profile view. viewer:{} balance:{} required:{}",
+                    viewerUserId, viewerWallet.getBalance(), amountCharged);
+            throw new InsufficientBalanceException("Insufficient balance. This action requires " + amountCharged);
+        }
+
+        viewerWallet.setBalance(viewerWallet.getBalance().subtract(amountCharged));
         walletRepository.save(viewerWallet);
+
         ContactUnlock unlock = new ContactUnlock();
-
         unlock.setUnlockedBy(viewer);
-
         unlock.setTargetUser(target);
-
         unlock.setTargetType("CONTACT");
-
         unlock.setUnlockedAt(LocalDateTime.now());
+        unlock.setAmountPaid(amountCharged);
 
-        unlock.setAmountPaid(BigDecimal.valueOf(amountCharged));
-
-        contactUnlockRepository.save(unlock);
-
-        logger.info(
-                "Wallet deducted successfully. Remaining balance:{} for viewer:{}",
-                viewerWallet.getBalance(),
-                viewerUserId
-        );
-
-
-        if (viewerWallet.getBalance() > 0
-                && viewerWallet.getBalance() <= 50) {
-
-            UserNotification notification =
-                    new UserNotification();
-
-            notification.setReceiver(viewer);
-
-            notification.setFlag("N");
-
-            notification.setMessage(
-                    "⚠️ Your wallet balance is low. Remaining balance: "
-                            + viewerWallet.getBalance()
-                            + ". Please recharge soon."
-            );
-
-            userNotificationRepository.save(notification);
+        try {
+            contactUnlockRepository.save(unlock);
+        } catch (DataIntegrityViolationException e) {
+            logger.warn("Concurrent duplicate unlock detected, reverting charge. viewer:{} target:{}",
+                    viewerUserId, targetUserId);
+            viewerWallet.setBalance(viewerWallet.getBalance().add(amountCharged));
+            walletRepository.save(viewerWallet);
+            return mapToUserDTO(target);
         }
 
-        ViewCount viewCount = new ViewCount();
+        logger.info("Wallet deducted successfully. Remaining balance:{} for viewer:{}",
+                viewerWallet.getBalance(), viewerUserId);
 
-        viewCount.setViewer(viewer);
-
-        viewCount.setViewed(target);
-
-        viewCount.setViewedAt(LocalDateTime.now()
-        );
-
-        viewCountRepository.save(viewCount);
-
-        logger.info(
-                "Profile view recorded. Viewer:{} Target:{}",
-                viewerUserId,
-                targetUserId
-        );
+        maybeNotifyLowBalance(viewer, viewerWallet.getBalance());
+        recordView(viewer, target);
 
         return mapToUserDTO(target);
+    }
+
+    private void recordView(UserDetails viewer, UserDetails target) {
+        ViewCount viewCount = new ViewCount();
+        viewCount.setViewer(viewer);
+        viewCount.setViewed(target);
+        viewCount.setViewedAt(LocalDateTime.now());
+        viewCountRepository.save(viewCount);
+        logger.info("Profile view recorded. Viewer:{} Target:{}", viewer.getUserId(), target.getUserId());
+    }
+
+    private void maybeNotifyLowBalance(UserDetails viewer, BigDecimal balance) {
+        BigDecimal threshold = new BigDecimal("50");
+        if (balance.compareTo(BigDecimal.ZERO) > 0 && balance.compareTo(threshold) <= 0) {
+            boolean hasUnreadNotice = userNotificationRepository
+                    .existsByReceiverAndFlagAndMessageContaining(viewer, "N", "wallet balance is low");
+            if (!hasUnreadNotice) {
+                UserNotification notification = new UserNotification();
+                notification.setReceiver(viewer);
+                notification.setFlag("N");
+                notification.setMessage("⚠️ Your wallet balance is low. Remaining balance: " + balance + ". Please recharge soon.");
+                userNotificationRepository.save(notification);
+                logger.info("Low balance notification created. viewer:{} balance:{}", viewer.getUserId(), balance);
+            }
+        }
     }
 
     private String resolveCountryName(

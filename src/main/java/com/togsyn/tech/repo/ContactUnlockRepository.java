@@ -13,4 +13,6 @@ public interface ContactUnlockRepository extends JpaRepository<ContactUnlock, Lo
             UserDetails unlockedBy,
             UserDetails targetUser
     );
+
+
 }

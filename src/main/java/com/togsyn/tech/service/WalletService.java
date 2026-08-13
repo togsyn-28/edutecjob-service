@@ -1,150 +1,291 @@
 package com.togsyn.tech.service;
 
-import com.togsyn.tech.entity.UserDetails;
-import com.togsyn.tech.exception.InsufficientBalanceException;
-import com.togsyn.tech.exception.WalletNotFoundException;
-import com.togsyn.tech.repo.WalletRepository;
-import com.togsyn.tech.repo.WalletTransactionRepository;
-import com.togsyn.tech.repo.UserDetailsRepository;
+import com.togsyn.tech.dto.RazorpayVerifyRequestDto;
+import com.togsyn.tech.entity.*;
+import com.togsyn.tech.exception.*;
+import com.togsyn.tech.repo.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import java.util.Map;
-import java.util.List;
-import java.util.HashMap;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestTemplate;
-import com.togsyn.tech.entity.Wallet;
-import com.togsyn.tech.entity.WalletTransaction;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class WalletService {
 
     private static final Logger logger = LoggerFactory.getLogger(WalletService.class);
 
-    @Autowired
-    private WalletRepository walletRepo;
+    @Autowired private WalletRepository walletRepo;
+    @Autowired private WalletTransactionRepository txnRepo;
+    @Autowired private UserDetailsRepository userDetailsRepository;
+    @Autowired private PaymentOrderRepository paymentOrderRepository;
 
-    @Autowired
-    private WalletTransactionRepository txnRepo;
+    @Value("${payment.razorpay.key-secret}")
+    private String razorpayKeySecret;
 
-    @Autowired
-    private UserDetailsRepository userDetailsRepository;
-
-
+    @Transactional
     public Wallet createWallet(Long userId) {
-        UserDetails user = userDetailsRepository.findById(userId).orElseThrow();
+        UserDetails user = userDetailsRepository.findById(userId)
+                .orElseThrow(() -> new WalletNotFoundException("User not found"));
         Wallet wallet = new Wallet();
         wallet.setUserDetails(user);
-        wallet.setBalance(0.0);
-        return walletRepo.save(wallet);
+        wallet.setBalance(BigDecimal.ZERO);
+        Wallet saved = walletRepo.save(wallet);
+        logger.info("Wallet created. userId:{} walletId:{}", userId, saved.getWalletId());
+        return saved;
     }
 
-    public Wallet rechargeWallet(Long userId, Double amount) {
+    private Wallet getOrCreateWallet(Long userId) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
         if (wallet == null) {
-            UserDetails user= userDetailsRepository.findById(userId).orElseThrow(() ->
-                    new RuntimeException("User not found"));
-            wallet = new Wallet();
-            wallet.setUserDetails(user);
-            wallet.setBalance(0.0);
-            wallet = walletRepo.save(wallet);
-            logger.info("Wallet auto-created for userId:{}",userId);
-
+            logger.info("Wallet auto-created for userId:{}", userId);
+            return createWallet(userId);
         }
-        wallet.setBalance(wallet.getBalance() + amount);
-        walletRepo.save(wallet);
-        logger.info("Wallet recharged successfully. userId:{} amount:{} balance:{}", userId, amount, wallet.getBalance());
+        return wallet;
+    }
 
-        WalletTransaction txn =
-                WalletTransaction.builder()
-                        .walletId(wallet.getWalletId())
-                        .amount(amount)
-                        .txnType("RECHARGE")
-                        .status("SUCCESS")
-                        .build();
+    /**
+     * Called immediately after the gateway order is created, so the amount is
+     * fixed server-side BEFORE the user ever sees a payment screen. This is the
+     * single source of truth used at credit time — the client can never override it.
+     */
+    @Transactional
+    public void recordPendingOrder(Long userId, String gatewayOrderId, BigDecimal amount,
+                                   String currency, String gateway) {
+        Wallet wallet = getOrCreateWallet(userId);
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(userId)
+                .walletId(wallet.getWalletId())
+                .gatewayOrderId(gatewayOrderId)
+                .amount(amount)
+                .currency(currency)
+                .gateway(gateway)
+                .status("PENDING")
+                .build();
+        paymentOrderRepository.save(order);
+        logger.info("Payment order recorded. userId:{} gatewayOrderId:{} amount:{} gateway:{}",
+                userId, gatewayOrderId, amount, gateway);
+    }
+
+    @Transactional
+    public Wallet verifyAndCreditRazorpay(Long userId, RazorpayVerifyRequestDto request) {
+        logger.info("Razorpay verification requested. userId:{} orderId:{} paymentId:{}",
+                userId, request.getRazorpayOrderId(), request.getRazorpayPaymentId());
+
+        if (txnRepo.existsByGatewayPaymentId(request.getRazorpayPaymentId())) {
+            logger.warn("Duplicate payment credit attempt blocked. userId:{} paymentId:{}",
+                    userId, request.getRazorpayPaymentId());
+            throw new DuplicatePaymentException("This payment has already been processed");
+        }
+
+        PaymentOrder order = paymentOrderRepository.findByGatewayOrderId(request.getRazorpayOrderId())
+                .orElseThrow(() -> {
+                    logger.warn("Payment order not found. orderId:{}", request.getRazorpayOrderId());
+                    return new PaymentOrderNotFoundException("Unknown payment order");
+                });
+
+        if (!order.getUserId().equals(userId)) {
+            logger.warn("Ownership mismatch on payment order. callerUserId:{} orderOwnerId:{} orderId:{}",
+                    userId, order.getUserId(), request.getRazorpayOrderId());
+            throw new UnauthorizedAccessException("You do not have access to this payment order");
+        }
+
+        if (!"PENDING".equals(order.getStatus())) {
+            logger.warn("Payment order already finalized. orderId:{} status:{}",
+                    request.getRazorpayOrderId(), order.getStatus());
+            throw new DuplicatePaymentException("This payment order has already been settled");
+        }
+
+        String payload = request.getRazorpayOrderId() + "|" + request.getRazorpayPaymentId();
+        String expectedSignature = generateHmacSha256(payload, razorpayKeySecret);
+
+        if (!expectedSignature.equals(request.getRazorpaySignature())) {
+            logger.error("Razorpay signature verification FAILED. orderId:{} paymentId:{}",
+                    request.getRazorpayOrderId(), request.getRazorpayPaymentId());
+            order.setStatus("FAILED");
+            paymentOrderRepository.save(order);
+            throw new PaymentVerificationException("Payment signature verification failed");
+        }
+
+        // Row-locked read prevents concurrent credit races on the same wallet
+        Wallet wallet = walletRepo.findByUserDetails_IdForUpdate(userId)
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found for user"));
+
+        wallet.setBalance(wallet.getBalance().add(order.getAmount()));
+        walletRepo.save(wallet);
+
+        order.setStatus("COMPLETED");
+        paymentOrderRepository.save(order);
+
+        WalletTransaction txn = WalletTransaction.builder()
+                .walletId(wallet.getWalletId())
+                .amount(order.getAmount())
+                .txnType("RECHARGE")
+                .status("SUCCESS")
+                .gatewayOrderId(order.getGatewayOrderId())
+                .gatewayPaymentId(request.getRazorpayPaymentId())
+                .build();
         txnRepo.save(txn);
+
+        logger.info("Wallet credited after verified payment. userId:{} amount:{} newBalance:{}",
+                userId, order.getAmount(), wallet.getBalance());
 
         return wallet;
     }
 
-    public Wallet payFromWallet(Long userId, Double amount) {
-        Wallet wallet = walletRepo.findByUserDetails_Id(userId);
-        if (wallet == null) {
-            logger.warn("Wallet not found for userId:{}", userId);
-            throw new WalletNotFoundException("Wallet not found");
-        }
-        if (wallet.getBalance() < amount) {
-            logger.warn("Insufficient balance. userId:{} balance:{} amount:{}", userId, wallet.getBalance(), amount);
+    /**
+     * Called by the Stripe webhook after Stripe confirms checkout.session.completed.
+     * Same trusted-amount pattern as Razorpay — the amount comes from the PaymentOrder
+     * row created at session-creation time, never from the webhook payload's client-influenced fields.
+     */
+    @Transactional
+    public void creditFromStripeWebhook(String stripeSessionId, String stripePaymentIntentId) {
+        logger.info("Stripe webhook credit requested. sessionId:{}", stripeSessionId);
 
+        if (txnRepo.existsByGatewayPaymentId(stripePaymentIntentId)) {
+            logger.warn("Duplicate Stripe payment credit blocked. paymentIntentId:{}", stripePaymentIntentId);
+            throw new DuplicatePaymentException("This payment has already been processed");
+        }
+
+        PaymentOrder order = paymentOrderRepository.findByGatewayOrderId(stripeSessionId)
+                .orElseThrow(() -> new PaymentOrderNotFoundException("Unknown Stripe session"));
+
+        if (!"PENDING".equals(order.getStatus())) {
+            logger.warn("Stripe payment order already finalized. sessionId:{} status:{}",
+                    stripeSessionId, order.getStatus());
+            throw new DuplicatePaymentException("This payment order has already been settled");
+        }
+
+        Wallet wallet = walletRepo.findByUserDetails_IdForUpdate(order.getUserId())
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found for user"));
+
+        wallet.setBalance(wallet.getBalance().add(order.getAmount()));
+        walletRepo.save(wallet);
+
+        order.setStatus("COMPLETED");
+        paymentOrderRepository.save(order);
+
+        WalletTransaction txn = WalletTransaction.builder()
+                .walletId(wallet.getWalletId())
+                .amount(order.getAmount())
+                .txnType("RECHARGE")
+                .status("SUCCESS")
+                .gatewayOrderId(stripeSessionId)
+                .gatewayPaymentId(stripePaymentIntentId)
+                .build();
+        txnRepo.save(txn);
+
+        logger.info("Wallet credited via Stripe webhook. userId:{} amount:{} newBalance:{}",
+                order.getUserId(), order.getAmount(), wallet.getBalance());
+    }
+
+    @Transactional
+    public Wallet payFromWallet(Long userId, BigDecimal amount) {
+        Wallet wallet = walletRepo.findByUserDetails_IdForUpdate(userId)
+                .orElseThrow(() -> {
+                    logger.warn("Wallet not found for userId:{}", userId);
+                    return new WalletNotFoundException("Wallet not found");
+                });
+
+        if (wallet.getBalance().compareTo(amount) < 0) {
+            logger.warn("Insufficient balance. userId:{} balance:{} requested:{}",
+                    userId, wallet.getBalance(), amount);
             throw new InsufficientBalanceException("Insufficient balance");
         }
-        wallet.setBalance(wallet.getBalance() - amount);
-        walletRepo.save(wallet);
-        logger.info("Wallet payment successful. userId:{} amount:{} remainingBalance:{}", userId, amount, wallet.getBalance());
 
-        WalletTransaction txn =
-                WalletTransaction.builder()
-                        .walletId(wallet.getWalletId())
-                        .amount(amount)
-                        .txnType("RECHARGE")
-                        .status("SUCCESS")
-                        .build();
+        wallet.setBalance(wallet.getBalance().subtract(amount));
+        walletRepo.save(wallet);
+
+        WalletTransaction txn = WalletTransaction.builder()
+                .walletId(wallet.getWalletId())
+                .amount(amount)
+                .txnType("DEBIT") // fixes WALLET-007 — was incorrectly "RECHARGE"
+                .status("SUCCESS")
+                .build();
         txnRepo.save(txn);
 
+        logger.info("Wallet payment successful. userId:{} amount:{} remainingBalance:{}",
+                userId, amount, wallet.getBalance());
         return wallet;
     }
 
-    public Double getBalance(Long userId) {
+    public BigDecimal getBalance(Long userId) {
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
-
-        if (wallet == null) {
-            return 0.0;
-        }
-
-        return wallet.getBalance();
+        return wallet == null ? BigDecimal.ZERO : wallet.getBalance();
     }
 
-
     public List<WalletTransaction> getTransactions(Long userId) {
-
         Wallet wallet = walletRepo.findByUserDetails_Id(userId);
-
-        if (wallet == null) {
-            return List.of();
-        }
-
+        if (wallet == null) return List.of();
         return txnRepo.findByWalletId(wallet.getWalletId());
     }
 
-
+    /**
+     * Creates the gateway order, THEN records the trusted amount server-side
+     * before returning anything to the client.
+     */
+    @Transactional
     public Map<String, Object> initiateRecharge(Long userId, Integer amount, String method, String accessToken) {
-        String url;
         logger.info("Initiating recharge. userId:{} amount:{} method:{}", userId, amount, method);
+
+        if (amount == null || amount <= 0) {
+            logger.warn("Rejected recharge for non-positive amount. userId:{} amount:{}", userId, amount);
+            throw new InvalidRequestException("Amount must be greater than 0");
+        }
+
+        String url;
         Map<String, Object> payload = new HashMap<>();
         payload.put("amount", amount);
-        payload.put("currency", method.equals("razorpay") ? "INR" : "usd");
+        String currency = method.equals("razorpay") ? "INR" : "usd";
+        payload.put("currency", currency);
 
-        HttpHeaders headers = new HttpHeaders();
-        if (accessToken.startsWith("Bearer ")) {
-            accessToken = accessToken.substring(7);
-        }
-        headers.setBearerAuth(accessToken);
-        HttpEntity<Map<String, Object>> entity = new HttpEntity<>(payload, headers);
+        org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
+        String token = accessToken.startsWith("Bearer ") ? accessToken.substring(7) : accessToken;
+        headers.setBearerAuth(token);
+        org.springframework.http.HttpEntity<Map<String, Object>> entity =
+                new org.springframework.http.HttpEntity<>(payload, headers);
 
-        if (method.equals("razorpay")) {
-            url = "http://localhost:8081/api/payments/razorpay/create-order";
-        } else {
-            url = "http://localhost:8081/api/payments/stripe/create-checkout-session";
-        }
+        url = method.equals("razorpay")
+                ? "http://localhost:8081/api/payments/razorpay/create-order"
+                : "http://localhost:8081/api/payments/stripe/create-checkout-session";
 
         RestTemplate restTemplate = new RestTemplate();
         logger.info("Calling payment service. url:{}", url);
         Map<String, Object> response = restTemplate.postForObject(url, entity, Map.class);
 
+        String gatewayOrderId = response != null ? String.valueOf(response.get("id")) : null;
+        if (gatewayOrderId == null) {
+            logger.error("Payment gateway did not return an order id. method:{}", method);
+            throw new PaymentVerificationException("Unable to initiate payment at this time");
+        }
+
+        recordPendingOrder(userId, gatewayOrderId, BigDecimal.valueOf(amount), currency,
+                method.toUpperCase());
+
         return response;
     }
 
+    private String generateHmacSha256(String data, String secret) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] hash = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : hash) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            logger.error("Failed to compute HMAC signature", e);
+            throw new PaymentVerificationException("Unable to verify payment signature");
+        }
+    }
 }

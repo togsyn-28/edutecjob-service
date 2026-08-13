@@ -473,25 +473,27 @@ public class CategoryFieldController {
 
     }
 
+
     @PostMapping("/unlock-contact")
     public ResponseEntity<?> unlockContact(
-            @RequestBody UnlockContactDTO dto) {
+            @RequestBody UnlockContactDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        Map<String, Object> response =
-                new HashMap<>();
+        String callerUserId = jwt.getSubject();
 
-        response.put(
-                "message",
-                categoryFieldService.unlockContact(
-                        dto.getRecruiterUserId(),
-                        dto.getCandidateUserId()
-                )
-        );
+        // Same ownership-check pattern as viewUserProfile/WalletController:
+        // the caller must be the recruiter being charged, not whoever they name in the body.
+        if (callerUserId == null || !callerUserId.equals(dto.getRecruiterUserId())) {
+            log.warn("Blocked IDOR attempt on contact unlock :: caller={} tried to charge recruiter={}",
+                    callerUserId, dto.getRecruiterUserId());
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
 
-        return ResponseEntity.ok(
-                response
-        );
+        log.info("UnlockContact :: caller={} unlocking candidate={}", callerUserId, dto.getCandidateUserId());
 
+        Map<String, Object> response = new HashMap<>();
+        response.put("message", categoryFieldService.unlockContact(callerUserId, dto.getCandidateUserId()));
+        return ResponseEntity.ok(response);
     }
 
     @GetMapping("/contact-unlocked")

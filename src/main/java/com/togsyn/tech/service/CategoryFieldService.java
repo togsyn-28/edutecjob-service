@@ -7,6 +7,7 @@ import com.togsyn.tech.repo.*;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import com.togsyn.tech.config.MasterConfig;
@@ -1660,81 +1661,77 @@ public class CategoryFieldService {
 
     }
 
+    // CategoryFieldService.java — unlockContact method
     @Transactional
     public String unlockContact(String recruiterUserId, String candidateUserId) {
 
+        log.info("Unlock contact requested. recruiter:{} candidate:{}", recruiterUserId, candidateUserId);
+
+        UserDetails recruiter = userDetailsRepository.findByUserId(recruiterUserId);
+        if (recruiter == null) {
+            log.warn("Recruiter not found for userId:{}", recruiterUserId);
+            throw new UserNotFoundException("Recruiter not found");
+        }
+
+        UserDetails candidate = userDetailsRepository.findByUserId(candidateUserId);
+        if (candidate == null) {
+            log.warn("Candidate not found for userId:{}", candidateUserId);
+            throw new UserNotFoundException("Candidate not found");
+        }
+
         boolean alreadyUnlocked = contactUnlockRepository
-                        .existsByUnlockedBy_UserIdAndTargetUser_UserId(
-                                recruiterUserId,
-                                candidateUserId
-                        );
+                .existsByUnlockedBy_UserIdAndTargetUser_UserId(recruiterUserId, candidateUserId);
 
         if (alreadyUnlocked) {
-
+            log.info("Contact already unlocked. recruiter:{} candidate:{}", recruiterUserId, candidateUserId);
             return "Already Unlocked";
         }
 
-        UserDetails recruiter = userDetailsRepository
-                        .findByUserId(recruiterUserId);
+        // Row-locked read — same pattern as payFromWallet/viewUserProfile, prevents concurrent double-charge
+        Wallet recruiterWallet = walletRepository.findByUserDetails_IdForUpdate(recruiter.getId())
+                .orElseThrow(() -> {
+                    log.warn("Wallet not found for recruiter:{}", recruiterUserId);
+                    return new WalletNotFoundException("Wallet not found");
+                });
 
-        UserDetails candidate = userDetailsRepository
-                        .findByUserId(candidateUserId);
+        BigDecimal unlockCost = new BigDecimal("50.00");
 
-        Wallet recruiterWallet = walletRepository
-                        .findByUserDetails_Id(recruiter.getId());
-
-        if (recruiterWallet == null) {
-
-            throw new WalletNotFoundException(
-                    "Wallet not found"
-            );
-
+        if (recruiterWallet.getBalance().compareTo(unlockCost) < 0) {
+            log.warn("Insufficient balance for contact unlock. recruiter:{} balance:{} required:{}",
+                    recruiterUserId, recruiterWallet.getBalance(), unlockCost);
+            throw new InsufficientBalanceException("Need at least ₹50 to unlock contact details.");
         }
 
-        double unlockCost = 50.0;
-
-        if (recruiterWallet.getBalance()
-                < unlockCost) {
-
-            throw new InsufficientBalanceException(
-                    "Need at least ₹50 to unlock contact details."
-            );
-
-        }
-
-        recruiterWallet.setBalance(recruiterWallet.getBalance()
-                        - unlockCost
-
-        );
-
+        recruiterWallet.setBalance(recruiterWallet.getBalance().subtract(unlockCost));
         walletRepository.save(recruiterWallet);
+
         WalletTransaction transaction = new WalletTransaction();
-
         transaction.setWalletId(recruiterWallet.getWalletId());
-
         transaction.setAmount(unlockCost);
-
         transaction.setTxnType("CONTACT_UNLOCK");
-
         transaction.setStatus("SUCCESS");
-
-        walletTransactionRepository.save(transaction
-
-        );
+        walletTransactionRepository.save(transaction);
 
         ContactUnlock unlock = new ContactUnlock();
-
         unlock.setUnlockedBy(recruiter);
-
         unlock.setTargetUser(candidate);
-
         unlock.setTargetType("CONTACT");
-
-        unlock.setAmountPaid(BigDecimal.valueOf(50));
-
+        unlock.setAmountPaid(unlockCost);
         unlock.setUnlockedAt(LocalDateTime.now());
 
-        contactUnlockRepository.save(unlock);
+        try {
+            contactUnlockRepository.save(unlock);
+        } catch (DataIntegrityViolationException e) {
+            // Concurrent request already unlocked this pair — refund the charge we just made.
+            log.warn("Concurrent duplicate unlock detected, reverting charge. recruiter:{} candidate:{}",
+                    recruiterUserId, candidateUserId);
+            recruiterWallet.setBalance(recruiterWallet.getBalance().add(unlockCost));
+            walletRepository.save(recruiterWallet);
+            return "Already Unlocked";
+        }
+
+        log.info("Contact unlocked successfully. recruiter:{} candidate:{} remainingBalance:{}",
+                recruiterUserId, candidateUserId, recruiterWallet.getBalance());
 
         return "Contact Unlocked Successfully";
     }

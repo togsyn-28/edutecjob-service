@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
+import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,7 +83,7 @@ public class SignUpService {
             user = userDetailsRepository.save(user);
             Wallet wallet = new Wallet();
             wallet.setUserDetails(user);
-            wallet.setBalance(0.0);
+            wallet.setBalance(BigDecimal.ZERO);
             walletRepository.save(wallet);
             log.info("Wallet created successfully for userId:{}", user.getId());
 

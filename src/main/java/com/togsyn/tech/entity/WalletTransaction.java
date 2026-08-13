@@ -3,6 +3,7 @@ package com.togsyn.tech.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import org.hibernate.annotations.CreationTimestamp;
@@ -23,14 +24,19 @@ public class WalletTransaction {
     @Column(nullable = false)
     private Long walletId;
 
-    @Column(nullable = false)
-    private Double amount;
+    @Column(nullable = false, precision = 19, scale = 2)
+    private BigDecimal amount;
 
     @Column(nullable = false)
     private String txnType;
 
     @Column(nullable = false)
     private String status;
+
+    private String gatewayOrderId;
+
+    @Column(unique = true)
+    private String gatewayPaymentId;
 
     @Column(nullable = false)
     @Builder.Default

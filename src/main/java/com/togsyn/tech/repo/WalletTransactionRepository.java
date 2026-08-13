@@ -8,4 +8,7 @@ import java.util.List;
 @Repository
 public interface WalletTransactionRepository extends JpaRepository<WalletTransaction, Long> {
     List<WalletTransaction> findByWalletId(Long walletId);
+
+    // repo/WalletTransactionRepository.java — add this method
+    boolean existsByGatewayPaymentId(String gatewayPaymentId);
 }
