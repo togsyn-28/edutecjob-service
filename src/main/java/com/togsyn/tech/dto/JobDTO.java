@@ -2,6 +2,11 @@ package com.togsyn.tech.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 @Data
@@ -14,17 +19,17 @@ public class JobDTO {
     private Long recruiterProfileId;
 
     private String companyName;
-
+    @NotBlank(message="Title is required")
     private String title;
 
     private String location;
-
+    @PositiveOrZero
     private Integer minExperience;
-
+    @PositiveOrZero
     private Integer maxExperience;
-
+    @PositiveOrZero
     private BigDecimal minSalary;
-
+    @PositiveOrZero
     private BigDecimal maxSalary;
 
     private String description;
@@ -32,11 +37,12 @@ public class JobDTO {
     private Boolean active;
 
     private LocalDateTime createdAt;
-
+    @NotNull(message = "Category is required")
     private Long categoryId;
-
+    @NotNull(message = "Company is required")
     private Long companyId;
-
+    @NotNull(message = "Location is required")
+    @Size(max=200)
     private String employmentType;
 
     private String workMode;

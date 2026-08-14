@@ -139,6 +139,9 @@ public class CategoryFieldService {
     @Autowired
     private HospitalityCertificationRepository hospitalityCertificationRepository;
 
+    @Autowired
+    private S3Service s3Service;
+
 
 
 
@@ -154,49 +157,29 @@ public class CategoryFieldService {
 
 
     @Transactional
-    public void saveDynamicData(JobSeekerDynamicDataDTO dto) {
-
-        System.out.println("Skills = " + dto.getSkills());
+    public void saveDynamicData(JobSeekerDynamicDataDTO dto, String callerUserId) {
 
         jobSeekerDynamicDataRepository
-                .deleteByUserIdAndSkillId(
-                        dto.getUserId(),
-                        dto.getSkillId()
-                );
+                .deleteByUserIdAndSkillId(callerUserId, dto.getSkillId());
 
-        for (Map.Entry<String, Object> entry :
-                dto.getDynamicFields().entrySet()) {
+        for (Map.Entry<String, Object> entry : dto.getDynamicFields().entrySet()) {
 
-            JobSeekerDynamicData data =
-                    new JobSeekerDynamicData();
-
-            data.setUserId(dto.getUserId());
-
+            JobSeekerDynamicData data = new JobSeekerDynamicData();
+            data.setUserId(callerUserId);
             data.setSkillId(dto.getSkillId());
-
             data.setFieldKey(entry.getKey());
-
-            data.setFieldValue(
-                    String.valueOf(entry.getValue())
-            );
+            data.setFieldValue(String.valueOf(entry.getValue()));
 
             jobSeekerDynamicDataRepository.save(data);
         }
-        if (dto.getSkills() != null &&
-                !dto.getSkills().isEmpty()) {
 
-            JobSeekerDynamicData data =
-                    new JobSeekerDynamicData();
+        if (dto.getSkills() != null && !dto.getSkills().isEmpty()) {
 
-            data.setUserId(dto.getUserId());
-
+            JobSeekerDynamicData data = new JobSeekerDynamicData();
+            data.setUserId(callerUserId);
             data.setSkillId(dto.getSkillId());
-
             data.setFieldKey("skills");
-
-            data.setFieldValue(
-                    dto.getSkills().toString()
-            );
+            data.setFieldValue(dto.getSkills().toString());
 
             jobSeekerDynamicDataRepository.save(data);
         }
@@ -323,60 +306,37 @@ public class CategoryFieldService {
         return savedJob.getId();
     }
 
-    public Map<String, Object> getJobDynamicRequirements(
-            Long jobId) {
+    public Map<String, Object> getJobDynamicRequirements(Long jobId) {
 
-        List<JobDynamicRequirement> data = jobDynamicRequirementRepository
-                .findByJobId(jobId);
+        List<JobDynamicRequirement> data = jobDynamicRequirementRepository.findByJobId(jobId);
 
         Map<String, Object> result = new HashMap<>();
 
         for (JobDynamicRequirement item : data) {
-            if ("skills".equalsIgnoreCase(
-                    item.getFieldKey())) {
 
-                String value =
-                        item.getFieldValue();
+            if ("skills".equalsIgnoreCase(item.getFieldKey())) {
 
-                String[] ids =
-                        value.replace("[", "")
-                                .replace("]", "")
-                                .split(",");
+                String value = item.getFieldValue();
 
-                List<Long> skillIds =
-                        new ArrayList<>();
+                String[] ids = value.replace("[", "")
+                        .replace("]", "")
+                        .split(",");
+
+                List<String> skillNames = new ArrayList<>();
 
                 for (String id : ids) {
-
-                    if (!id.trim().isEmpty()) {
-
-                        if (id.trim().matches("\\d+")) {
-
-                            skillIds.add(
-                                    Long.parseLong(
-                                            id.trim()
-                                    )
-                            );
-
-                        }
+                    if (id.trim().isEmpty() || !id.trim().matches("\\d+")) {
+                        continue;
                     }
+                    subSkillRepository.findById(Long.parseLong(id.trim()))
+                            .ifPresent(subSkill -> skillNames.add(subSkill.getName()));
                 }
 
-                result.put(
-                        "skills",
-                        skillIds
-                );
+                result.put("skills", skillNames);
 
             } else {
-
-                result.put(
-                        item.getFieldKey(),
-                        item.getFieldValue()
-                );
-
+                result.put(item.getFieldKey(), item.getFieldValue());
             }
-
-
         }
 
         return result;
@@ -421,64 +381,37 @@ public class CategoryFieldService {
     }
 
     @Transactional
-    public String applyJob(
-            ApplyJobDTO dto) {
+    public String applyJob(Long jobId, String userId) {
 
         JobSeekerProfile profile =
                 jobSeekerProfileRepository
-                        .findByUserDetailsUserId(
-                                dto.getUserId()
-                        )
-                        .orElseThrow();
+                        .findByUserDetailsUserId(userId)
+                        .orElseThrow(() -> new ProfileNotFoundException(
+                                "Job seeker profile not found for userId: " + userId));
 
         Job job =
                 jobRepository
-                        .findById(
-                                dto.getJobId()
-                        )
-                        .orElseThrow();
+                        .findById(jobId)
+                        .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
 
         boolean alreadyApplied = jobApplicationRepository
-                .existsByJobIdAndJobSeekerProfile_Id(
-                        job.getId(),
-                        profile.getId()
-                );
+                .existsByJobIdAndJobSeekerProfile_Id(job.getId(), profile.getId());
 
         if (alreadyApplied) {
-
             return "Already Applied";
-
         }
 
-        JobApplication application =
-                new JobApplication();
-
+        JobApplication application = new JobApplication();
         application.setJob(job);
+        application.setJobSeekerProfile(profile);
+        application.setStatus(ApplicationStatus.APPLIED);
+        application.setAppliedAt(LocalDateTime.now());
+        application.setUpdatedAt(LocalDateTime.now());
 
-        application.setJobSeekerProfile(
-                profile
-        );
-
-        application.setStatus(
-                ApplicationStatus.APPLIED
-        );
-
-        application.setAppliedAt(
-                LocalDateTime.now()
-        );
-
-        application.setUpdatedAt(
-                LocalDateTime.now()
-        );
-
-        jobApplicationRepository.save(
-                application
-        );
+        jobApplicationRepository.save(application);
 
         return "Application Submitted Successfully";
-
     }
-
 
 
     public long getAppliedJobCount(String userId) {
@@ -490,12 +423,18 @@ public class CategoryFieldService {
 
     }
 
-    public List<JobApplication>
-    getApplicants(Long jobId) {
+    public List<JobApplication> getApplicants(Long jobId, String callerUserId) {
 
-        return jobApplicationRepository
-                .findByJob_Id(jobId);
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
 
+        if (!job.getCreatedByUserId().equals(callerUserId)) {
+            log.warn("Blocked IDOR attempt on job-applicants :: caller={} job={} owner={}",
+                    callerUserId, jobId, job.getCreatedByUserId());
+            throw new UnauthorizedAccessException("Caller does not own this job");
+        }
+
+        return jobApplicationRepository.findByJob_Id(jobId);
     }
     public Map<String, Object> getCandidateProfile(
             Long profileId,
@@ -512,10 +451,10 @@ public class CategoryFieldService {
                         .getUserId();
 
         boolean contactUnlocked = contactUnlockRepository
-                        .existsByUnlockedBy_UserIdAndTargetUser_UserId(
-                                recruiterUserId,
-                                candidateUserId
-                        );
+                .existsByUnlockedBy_UserIdAndTargetUser_UserId(
+                        recruiterUserId,
+                        candidateUserId
+                );
 
 
         Map<String, Object> response =
@@ -586,6 +525,12 @@ public class CategoryFieldService {
                         .getEmail()
                         : "**************"
         );
+        response.put(
+                "resumeUrl",
+                contactUnlocked && profile.getResumeS3Key() != null
+                        ? s3Service.generatePresignedUrl(profile.getResumeS3Key())
+                        : null
+        );
 
         List<JobSeekerDynamicData> dynamicData =
                 jobSeekerDynamicDataRepository
@@ -611,10 +556,7 @@ public class CategoryFieldService {
                 dynamicFields
         );
 
-        System.out.println(
-                "Dynamic Data = "
-                        + dynamicFields
-        );
+
 
         return response;
     }
@@ -1315,21 +1257,18 @@ public class CategoryFieldService {
                         ? null
                         : categoryTag;
 
-        List<JobSearchResponseDTO> adzunaJobs =
-                adzunaService.getJobs(
-
-                        searchText != null
-                                && !searchText.isBlank()
-                                ? searchText
-                                : "jobs",
-
-                        firstLocation != null
-                                && !firstLocation.isBlank()
-                                ? firstLocation
-                                : "India",
-
-                        adzunaCategoryTag
-                );
+// CategoryFieldService.java — in getAllJobs(), replace the direct call:
+        List<JobSearchResponseDTO> adzunaJobs;
+        try {
+            adzunaJobs = adzunaService.getJobs(
+                    searchText != null && !searchText.isBlank() ? searchText : "jobs",
+                    firstLocation != null && !firstLocation.isBlank() ? firstLocation : "India",
+                    adzunaCategoryTag
+            );
+        } catch (Exception e) {
+            log.warn("Adzuna API call failed, continuing with local jobs only :: {}", e.getMessage());
+            adzunaJobs = List.of();
+        }
 
         result.addAll(adzunaJobs);
 

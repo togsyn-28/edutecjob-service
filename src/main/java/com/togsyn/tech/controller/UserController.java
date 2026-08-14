@@ -8,8 +8,10 @@ import com.togsyn.tech.entity.JobSeekerProfile;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.entity.Skill;
 import com.togsyn.tech.exception.InvalidRequestException;
+import com.togsyn.tech.exception.ProfileNotFoundException;
 import com.togsyn.tech.exception.RateLimitExceededException;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
+import com.togsyn.tech.repo.ContactUnlockRepository;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
 import com.togsyn.tech.service.RateLimitService;
 import com.togsyn.tech.service.S3Service;
@@ -41,6 +43,7 @@ public class UserController {
     private final S3Service s3Service;
     private final JobSeekerProfileRepository jobSeekerProfileRepository;
     private final RateLimitService rateLimitService;
+    private final ContactUnlockRepository contactUnlockRepository;
 
     private static final Logger logger =
             LoggerFactory.getLogger(UserController.class);
@@ -49,12 +52,14 @@ public class UserController {
             UserService userService,
             S3Service s3Service,
             JobSeekerProfileRepository jobSeekerProfileRepository,
-            RateLimitService rateLimitService) {
+            RateLimitService rateLimitService,
+            ContactUnlockRepository contactUnlockRepository) {
 
         this.userService = userService;
         this.s3Service = s3Service;
         this.jobSeekerProfileRepository = jobSeekerProfileRepository;
         this.rateLimitService = rateLimitService;
+        this.contactUnlockRepository = contactUnlockRepository;
     }
 
     /**
@@ -292,47 +297,24 @@ public class UserController {
     /**
      * SAVE JOB SEEKER PROFILE
      */
-    @PostMapping(
-            value = "/job-seeker-profile"
-    )
+    @PostMapping(value = "/job-seeker-profile")
     public ResponseEntity<?> saveJobSeekerProfile(
-            @RequestPart("profile") JobSeekerProfileDTO dto)
-    {
+            @RequestPart("profile") JobSeekerProfileDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
 
         try {
+            String callerUserId = jwt.getSubject();
+            logger.info("Saving Job Seeker Profile for User : {}", callerUserId);
 
-            logger.info(
-                    "Saving Job Seeker Profile for User : {}",
-                    dto.getUserId()
-            );
-
-
-
-            userService.saveJobSeekerProfile(dto);
+            userService.saveJobSeekerProfile(dto, callerUserId);
 
             return ResponseEntity.ok(
-                    Map.of(
-                            "success", true,
-                            "message", "Profile Saved Successfully",
-                            "resumeS3Key", "resumeKey"
-                    )
+                    Map.of("success", true, "message", "Profile Saved Successfully")
             );
-
         } catch (Exception e) {
-
-            logger.error(
-                    "Error saving profile for user {}",
-                    dto.getUserId(),
-                    e
-            );
-
+            logger.error("Error saving profile for user {}", jwt.getSubject(), e);
             return ResponseEntity.internalServerError()
-                    .body(
-                            Map.of(
-                                    "success", false,
-                                    "message", e.getMessage()
-                            )
-                    );
+                    .body(Map.of("success", false, "message", e.getMessage()));
         }
     }
 
@@ -355,26 +337,42 @@ public class UserController {
     @PostMapping("/upload-resume")
     public ResponseEntity<String> uploadResume(
             @RequestParam("file") MultipartFile file,
-            @RequestParam("userId") String userId) throws IOException {
+            @AuthenticationPrincipal Jwt jwt) throws IOException {
 
-        String s3Key = s3Service.uploadResume(file, userId);
-
+        String s3Key = s3Service.uploadResume(file, jwt.getSubject());
         return ResponseEntity.ok(s3Key);
     }
 
     @GetMapping("/resume/{userId}")
     public ResponseEntity<String> getResume(
-            @PathVariable String userId) {
+            @PathVariable String userId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        JobSeekerProfile profile =
-                jobSeekerProfileRepository
-                        .findByUserDetailsUserId(userId)
-                        .orElseThrow();
+        String callerUserId = jwt.getSubject();
 
-        String url = s3Service.generatePresignedUrl(
-                profile.getResumeS3Key());
+        if (!callerUserId.equals(userId)) {
+            boolean unlocked = contactUnlockRepository
+                    .existsByUnlockedBy_UserIdAndTargetUser_UserId(callerUserId, userId);
+
+            if (!unlocked) {
+                logger.warn("Blocked resume access :: caller={} target={} — not owner and not unlocked",
+                        callerUserId, userId);
+                throw new UnauthorizedAccessException("Contact not unlocked for this candidate");
+            }
+        }
+
+        JobSeekerProfile profile = jobSeekerProfileRepository
+                .findByUserDetailsUserId(userId)
+                .orElseThrow(() -> new ProfileNotFoundException("Profile not found for userId: " + userId));
+
+        String url = s3Service.generatePresignedUrl(profile.getResumeS3Key());
 
         return ResponseEntity.ok(url);
+    }
+    @DeleteMapping("/resume")
+    public ResponseEntity<?> deleteResume(@AuthenticationPrincipal Jwt jwt) {
+        userService.deleteResume(jwt.getSubject());
+        return ResponseEntity.ok(Map.of("success", true, "message", "Resume deleted successfully"));
     }
     @GetMapping("/cities/search")
     public ResponseEntity<?> searchCities(

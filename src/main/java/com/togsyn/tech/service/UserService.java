@@ -256,6 +256,86 @@ public class UserService {
 
         jobSeekerProfileRepository.save(profile);
     }
+    @Transactional
+    public void saveJobSeekerProfile(JobSeekerProfileDTO dto, String callerUserId) {
+
+        UserDetails userDetails = userDetailsRepository.findByUserId(callerUserId);
+
+        if (userDetails == null) {
+            throw new UserNotFoundException("User not found for userId: " + callerUserId);
+        }
+
+        JobSeekerProfile profile =
+                jobSeekerProfileRepository
+                        .findByUserDetailsUserId(callerUserId)
+                        .orElse(new JobSeekerProfile());
+
+        profile.setUserDetails(userDetails);
+        profile.setHeadLine(dto.getHeadLine());
+        profile.setCurrentLocation(dto.getCurrentLocation());
+        profile.setAboutMe(dto.getAboutMe());
+        profile.setYearsOfExperience(dto.getYearsOfExperience());
+        profile.setSkillId(dto.getCategoryId());
+        profile.setResumeS3Key(dto.getResumeS3Key());
+        profile.setProfileUpdatedAt(LocalDateTime.now());
+
+        if (dto.getResumeS3Key() != null && !dto.getResumeS3Key().isBlank()) {
+            profile.setResumeUpdatedAt(LocalDateTime.now());
+        }
+        // resumeUrl is no longer stored here — see VULN-REC-008 fix below,
+        // it's now generated on read as a short-lived presigned URL instead.
+
+        profile.getJobSeekerSkill().clear();
+
+        if (dto.getJobSeekerSkill() != null) {
+            for (JobSeekerSkillDTO skillDTO : dto.getJobSeekerSkill()) {
+                SubSkill subSkill = subSkillRepository.findById(skillDTO.getSkillId())
+                        .orElseThrow(() -> new SkillNotFoundException(
+                                "Skill not found : " + skillDTO.getSkillId()));
+
+                JobSeekerSkill skill = new JobSeekerSkill();
+                skill.setJobSeekerProfile(profile);
+                skill.setSubSkill(subSkill);
+                profile.getJobSeekerSkill().add(skill);
+            }
+        }
+
+        if (dto.getQualificationId() != null) {
+            Qualification qualification = qualificationRepository.findById(dto.getQualificationId())
+                    .orElseThrow(() -> new QualificationNotFoundException("Qualification not found"));
+            profile.setQualification(qualification);
+        }
+
+        profile.setSpecialization(dto.getSpecialization());
+        profile.setYearOfPassing(dto.getYearOfPassing());
+
+        // phone update from VULN-JOB-005 / mobile-persist fix belongs here too:
+        if (dto.getPhone() != null && !dto.getPhone().isBlank()
+                && !dto.getPhone().equals(userDetails.getPhone())) {
+            userDetails.setPhone(dto.getPhone());
+            userDetailsRepository.save(userDetails);
+        }
+
+        jobSeekerProfileRepository.save(profile);
+    }
+    // UserService.java
+    @Transactional
+    public void deleteResume(String callerUserId) {
+
+        JobSeekerProfile profile = jobSeekerProfileRepository
+                .findByUserDetailsUserId(callerUserId)
+                .orElseThrow(() -> new ProfileNotFoundException(
+                        "Job seeker profile not found for userId: " + callerUserId));
+
+        profile.setResumeS3Key(null);
+        profile.setResumeUpdatedAt(null);
+
+        jobSeekerProfileRepository.save(profile);
+
+        // Note: this clears the DB reference only, not the S3 object itself.
+        // Add s3Service.deleteObject(oldKey) here once that method exists on S3Service,
+        // to avoid orphaned files accumulating in the bucket.
+    }
 
 
     private void saveRecruiterProfile(UserDetails user, RecruiterProfileDTO dto) {
@@ -1007,6 +1087,12 @@ public class UserService {
     }
 
     private UserDetailsDTO mapToUserDTO(UserDetails user) {
+        logger.info(
+                "EMAIL={} FIRSTNAME={} LASTNAME={}",
+                user.getEmail(),
+                user.getFirstName(),
+                user.getLastName()
+        );
         UserDetailsDTO dto = modelMapper.map(user, UserDetailsDTO.class);
         dto.setRoles(user.getUserRoles()
                 .stream()

@@ -46,19 +46,13 @@ public class CategoryFieldController {
 
     @PostMapping("/dynamic-data")
     public ResponseEntity<?> saveDynamicData(
-            @RequestBody JobSeekerDynamicDataDTO dto) {
+            @RequestBody JobSeekerDynamicDataDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        System.out.println("===== SAVE API HIT =====");
-        System.out.println(dto);
-
-        categoryFieldService.saveDynamicData(dto);
+        categoryFieldService.saveDynamicData(dto, jwt.getSubject());
 
         return ResponseEntity.ok(
-                Map.of(
-                        "success", true,
-                        "message",
-                        "Dynamic data saved successfully"
-                )
+                Map.of("success", true, "message", "Dynamic data saved successfully")
         );
     }
     @GetMapping("/dynamic-data/{userId}/{skillId}")
@@ -87,6 +81,7 @@ public class CategoryFieldController {
 
     @PostMapping("/job")
     public ResponseEntity<?> saveJob(
+            @Valid
             @RequestBody JobDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
 
@@ -123,16 +118,9 @@ public class CategoryFieldController {
         );
     }
 
-    @GetMapping("/recruiter-jobs/{userId}")
-    public ResponseEntity<?> getJobs(
-            @PathVariable String userId) {
-
-        return ResponseEntity.ok(
-                categoryFieldService.getJobs(
-                        userId
-                )
-        );
-
+    @GetMapping("/recruiter-jobs")
+    public ResponseEntity<?> getJobs(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(categoryFieldService.getJobs(jwt.getSubject()));
     }
 
     @GetMapping("/job/{jobId}")
@@ -144,33 +132,13 @@ public class CategoryFieldController {
         );
     }
 
-    @GetMapping("/job-count/{userId}")
-    public ResponseEntity<?> getJobCount(
-            @PathVariable String userId) {
-
-        return ResponseEntity.ok(
-                Map.of(
-                        "count",
-                        categoryFieldService
-                                .getJobCount(
-                                        userId
-                                )
-                )
-        );
+    @GetMapping("/job-count")
+    public ResponseEntity<?> getJobCount(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(Map.of("count", categoryFieldService.getJobCount(jwt.getSubject())));
     }
-    @GetMapping("/applicants-count/{userId}")
-    public ResponseEntity<?> getApplicantsCount(
-            @PathVariable String userId) {
-
-        return ResponseEntity.ok(
-                Map.of(
-                        "count",
-                        categoryFieldService
-                                .getApplicantsCount(
-                                        userId
-                                )
-                )
-        );
+    @GetMapping("/applicants-count")
+    public ResponseEntity<?> getApplicantsCount(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(Map.of("count", categoryFieldService.getApplicantsCount(jwt.getSubject())));
     }
     @GetMapping("/matching-candidates")
     public ResponseEntity<?> getMatchingCandidates(
@@ -194,24 +162,16 @@ public class CategoryFieldController {
         );
     }
 
-    @GetMapping("/applied-jobs/{userId}")
-    public ResponseEntity<?> getAppliedJobs(
-            @PathVariable String userId) {
-
-        return ResponseEntity.ok(
-                categoryFieldService
-                        .getAppliedJobs(userId)
-        );
+    @GetMapping("/applied-jobs")
+    public ResponseEntity<?> getAppliedJobs(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(categoryFieldService.getAppliedJobs(jwt.getSubject()));
     }
     @GetMapping("/job-applicants/{jobId}")
     public ResponseEntity<?> getApplicants(
-            @PathVariable Long jobId) {
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        return ResponseEntity.ok(
-                categoryFieldService
-                        .getApplicants(jobId)
-        );
-
+        return ResponseEntity.ok(categoryFieldService.getApplicants(jobId, jwt.getSubject()));
     }
 
     @PutMapping("/job/activate/{jobId}")
@@ -289,6 +249,18 @@ public class CategoryFieldController {
         return ResponseEntity.ok(
                 categoryFieldService.getSelectedCategory(userId)
         );
+    }
+    @PostMapping("/apply-job")
+    public ResponseEntity<?> applyJob(
+            @Valid
+            @RequestBody ApplyJobDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        String result = categoryFieldService.applyJob(dto.getJobId(), callerUserId);
+
+        return ResponseEntity.ok(result);
     }
 
     @GetMapping("/teaching-levels")
@@ -406,7 +378,9 @@ public class CategoryFieldController {
 
     @PostMapping("/save-job")
     public ResponseEntity<?> saveJob(
-            @RequestBody SaveJobDTO dto) {
+            @Valid
+            @RequestBody SaveJobDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
 
         return ResponseEntity.ok(
                 categoryFieldService.saveJob(dto)
@@ -414,19 +388,15 @@ public class CategoryFieldController {
 
     }
 
-    @GetMapping("/saved-jobs/{userId}")
-    public ResponseEntity<?> getSavedJobs(
-            @PathVariable String userId) {
-
-        return ResponseEntity.ok(
-                categoryFieldService.getSavedJobs(userId)
-        );
-
+    @GetMapping("/saved-jobs")
+    public ResponseEntity<?> getSavedJobs(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(categoryFieldService.getSavedJobs(jwt.getSubject()));
     }
 
 
     @PostMapping("/unlock-contact")
     public ResponseEntity<?> unlockContact(
+            @Valid
             @RequestBody UnlockContactDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
 
@@ -449,21 +419,12 @@ public class CategoryFieldController {
 
     @GetMapping("/contact-unlocked")
     public ResponseEntity<?> isContactUnlocked(
-
-            @RequestParam String recruiterUserId,
-
-            @RequestParam String candidateUserId
-    ) {
+            @RequestParam String candidateUserId,
+            @AuthenticationPrincipal Jwt jwt) {
 
         return ResponseEntity.ok(
-
-                categoryFieldService.isContactUnlocked(
-                        recruiterUserId,
-                        candidateUserId
-                )
-
+                categoryFieldService.isContactUnlocked(jwt.getSubject(), candidateUserId)
         );
-
     }
 
     @GetMapping("/machine-expertise")

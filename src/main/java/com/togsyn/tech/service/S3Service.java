@@ -1,5 +1,6 @@
 package com.togsyn.tech.service;
 
+import com.togsyn.tech.exception.InvalidRequestException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
 import java.io.IOException;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -25,10 +27,28 @@ public class S3Service {
 
     private final S3Client s3Client;
     private final S3Presigner s3Presigner;
+    private static final long MAX_RESUME_SIZE_BYTES = 2 * 1024 * 1024; // 2MB, matches frontend copy
+    private static final Set<String> ALLOWED_RESUME_TYPES = Set.of(
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
 
 
     public String uploadResume(MultipartFile file, String userId)
             throws IOException {
+        if (file.isEmpty()) {
+            throw new InvalidRequestException("Resume file is empty");
+        }
+
+        if (file.getSize() > MAX_RESUME_SIZE_BYTES) {
+            throw new InvalidRequestException("Resume file exceeds the 2MB size limit");
+        }
+
+        if (!ALLOWED_RESUME_TYPES.contains(file.getContentType())) {
+            throw new InvalidRequestException("Resume must be a PDF, DOC, or DOCX file");
+        }
 
         String extension = getExtension(file.getOriginalFilename());
 

@@ -4,11 +4,13 @@ import com.togsyn.tech.dto.AdzunaJobDTO;
 import com.togsyn.tech.dto.AdzunaResponseDTO;
 import com.togsyn.tech.dto.JobSearchResponseDTO;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.restclient.RestTemplateBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -24,8 +26,14 @@ public class AdzunaService {
     @Value("${adzuna.base.url}")
     private String baseUrl;
 
-    private final RestTemplate restTemplate =
+    private RestTemplate restTemplate =
             new RestTemplate();
+    public AdzunaService(RestTemplateBuilder builder) {
+        this.restTemplate = builder
+                .connectTimeout(Duration.ofSeconds(3))
+                .readTimeout(Duration.ofSeconds(5))
+                .build();
+    }
 
     /*
      * Maps EduTecJob's own category names (the `skill_name` on our

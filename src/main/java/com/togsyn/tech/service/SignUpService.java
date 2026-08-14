@@ -119,6 +119,7 @@ public class SignUpService {
     }
 
     private UserDetails buildUser(SignupRequestDTO request, Country country) {
+        log.info("SIGNUP REQUEST => EMAIL={} FIRSTNAME={} LASTNAME ={}", request.getEmail(),request.getFirstName(),request.getLastName());
         UserDetails user = new UserDetails();
         user.setFirstName(request.getFirstName().trim());
         user.setLastName(request.getLastName().trim());
