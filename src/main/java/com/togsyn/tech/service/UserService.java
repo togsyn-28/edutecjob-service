@@ -373,8 +373,6 @@ public class UserService {
 
     // UserService.updateBasicInfo — defensive check even though @Valid should catch it first
     private void updateBasicInfo(UserDetails user, UserDetailsDTO dto) {
-        user.setFirstName(dto.getFirstName());
-        user.setLastName(dto.getLastName());
         user.setPhone(dto.getPhone());
         user.setProfilePhoto(dto.getProfilePhoto());   // now an S3 key, e.g. "profile-photos/<userId>/<uuid>.jpg"
         user.setActive(true);
