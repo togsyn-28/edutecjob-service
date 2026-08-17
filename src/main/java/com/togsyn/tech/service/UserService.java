@@ -4,6 +4,7 @@ import com.togsyn.tech.dto.*;
 
 
 import com.togsyn.tech.entity.*;
+import com.togsyn.tech.event.ProfileSkillsUpdatedEvent;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.JobSeekerProfileMapper;
@@ -15,6 +16,7 @@ import jakarta.persistence.criteria.Subquery;
 import org.jspecify.annotations.NullMarked;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -115,6 +117,9 @@ public class UserService {
 
     @Autowired
     private ContactUnlockRepository contactUnlockRepository;
+
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
 
 
@@ -567,6 +572,11 @@ public class UserService {
         teacherProfileRepository.save(profile);
 
         saveTeacherSkills(profile, dto.getSkills());
+        List<Long> subSkillIds = dto.getSkills() == null ? List.of() :
+              dto.getSkills().stream().map(TeacherProfileSkillDTO::getSubSkillId)
+                      .filter(Objects ::nonNull)
+                      .toList();
+        eventPublisher.publishEvent(new ProfileSkillsUpdatedEvent(this, user.getUserId(), "TEACHER", subSkillIds));
     }
 
     private void saveTeacherSkills(TeacherProfile profile, List<TeacherProfileSkillDTO> skills) {
@@ -631,6 +641,15 @@ public class UserService {
 
         studentProfileRepository.save(profile);
         saveStudentInterests(profile, dto.getInterests()
+        );
+        List<Long> subSkillIds = dto.getInterests() == null ? List.of() :
+                dto.getInterests().stream()
+                        .map(StudentProfileInterestDTO::getSubSkillId)
+                        .filter(Objects::nonNull)
+                        .toList();
+
+        eventPublisher.publishEvent(
+                new ProfileSkillsUpdatedEvent(this, user.getUserId(), "STUDENT", subSkillIds)
         );
     }
 
