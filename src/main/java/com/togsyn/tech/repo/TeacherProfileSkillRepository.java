@@ -18,4 +18,8 @@ public interface TeacherProfileSkillRepository extends JpaRepository<TeacherProf
             "WHERE tps.subSkill.id IN :subSkillIds")
     List<UserDetails> findDistinctUsersBySubSkillIdIn(@Param("subSkillIds") List<Long> subSkillIds);
 
+    @Query("SELECT tps.subSkill.id FROM TeacherProfileSkill tps " +
+            "WHERE tps.teacherProfile.userDetails.userId = :userId")
+    List<Long> findSubSkillIdsByUserId(@Param("userId") String userId);
+
 }

@@ -33,6 +33,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import com.togsyn.tech.service.S3Service;
 
@@ -100,6 +101,9 @@ public class UserService {
 
     @Autowired
     private CountryRepository countryRepository;
+
+    @Autowired
+    private StateRepository stateRepository;
 
     @Autowired
     private StudentProfileInterestRepository studentProfileInterestRepository;
@@ -938,7 +942,7 @@ public class UserService {
     }
 
     @NullMarked
-    public Page<UserDetailsDTO> getOppositeUsers(String role, Pageable pageable, Map<String, String> filters) {
+    public Page<UserDetailsDTO> getOppositeUsers(String callerUserId, String role, Pageable pageable, Map<String, String> filters) {
         String oppositeRole;
         if ("role_teacher".equalsIgnoreCase(role)) {
             oppositeRole = "STUDENT";
@@ -950,6 +954,17 @@ public class UserService {
         logger.info("Logged In Role: {}", role);
 
         logger.info("Searching For: {}", oppositeRole);
+        List<Long> effectiveSubSkillIds;
+        if (filters.containsKey("subskills") && !filters.get("subskills").isBlank()) {
+            effectiveSubSkillIds = parseLongListFilter("subskills", filters.get("subskills"));
+        } else if ("STUDENT".equalsIgnoreCase(oppositeRole)) {
+            effectiveSubSkillIds = teacherProfileSkillRepository.findSubSkillIdsByUserId(callerUserId);
+        } else {
+            effectiveSubSkillIds = studentProfileInterestRepository.findSubSkillIdsByUserId(callerUserId);
+        }
+        logger.info("Effective subskill intersection :: callerUserId={} ids={}", callerUserId, effectiveSubSkillIds);
+
+        final List<Long> subSkillIdsForSpec = effectiveSubSkillIds;
 
         Specification<UserDetails> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -996,94 +1011,53 @@ public class UserService {
                 logger.info("Applying gender filter :: gender={}", filters.get("gender"));
                 predicates.add(cb.equal(cb.lower(profileJoin.get("gender")), filters.get("gender").toLowerCase()));
             }
-            /** SKILL FILTER (category-level) — new. Correlated subquery since UserDetails
-             *  has no direct mapped path to TeacherProfileSkill / StudentProfileInterest. */
-            if (filters.containsKey("skill") && !filters.get("skill").isBlank()) {
-                Long skillId = parseLongFilter("skill", filters.get("skill"));
-                logger.info("Applying skill filter :: skillId={}", skillId);
-
-                if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
-                    Subquery<Long> sub = query.subquery(Long.class);
-                    Root<TeacherProfileSkill> subRoot = sub.from(TeacherProfileSkill.class);
-                    sub.select(subRoot.get("teacherProfile").get("id"))
-                            .where(cb.equal(subRoot.get("subSkill").get("skill").get("id"), skillId));
-                    predicates.add(root.join("teacherProfile").get("id").in(sub));
-                } else {
-                    Subquery<Long> sub = query.subquery(Long.class);
-                    Root<StudentProfileInterest> subRoot = sub.from(StudentProfileInterest.class);
-                    sub.select(subRoot.get("studentProfile").get("id"))
-                            .where(cb.equal(subRoot.get("subSkill").get("skill").get("id"), skillId));
-                    predicates.add(root.join("studentProfile").get("id").in(sub));
-                }
+            if (subSkillIdsForSpec.isEmpty()) {
+                predicates.add(cb.disjunction()); // never fall back to "all users"
+            } else if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
+                Subquery<Long> sub = query.subquery(Long.class);
+                Root<TeacherProfileSkill> subRoot = sub.from(TeacherProfileSkill.class);
+                sub.select(subRoot.get("teacherProfile").get("id"))
+                        .where(subRoot.get("subSkill").get("id").in(subSkillIdsForSpec));
+                predicates.add(root.join("teacherProfile").get("id").in(sub));
+            } else {
+                Subquery<Long> sub = query.subquery(Long.class);
+                Root<StudentProfileInterest> subRoot = sub.from(StudentProfileInterest.class);
+                sub.select(subRoot.get("studentProfile").get("id"))
+                        .where(subRoot.get("subSkill").get("id").in(subSkillIdsForSpec));
+                predicates.add(root.join("studentProfile").get("id").in(sub));
             }
-
-            /** SUBSKILL FILTER (multi-select) — new. Comma-separated ids from the frontend. */
-            if (filters.containsKey("subskills") && !filters.get("subskills").isBlank()) {
-                List<Long> subSkillIds = parseLongListFilter("subskills", filters.get("subskills"));
-                logger.info("Applying subskill filter :: subSkillIds={}", subSkillIds);
-
-                if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
-                    Subquery<Long> sub = query.subquery(Long.class);
-                    Root<TeacherProfileSkill> subRoot = sub.from(TeacherProfileSkill.class);
-                    sub.select(subRoot.get("teacherProfile").get("id"))
-                            .where(subRoot.get("subSkill").get("id").in(subSkillIds));
-                    predicates.add(root.join("teacherProfile").get("id").in(sub));
-                } else {
-                    Subquery<Long> sub = query.subquery(Long.class);
-                    Root<StudentProfileInterest> subRoot = sub.from(StudentProfileInterest.class);
-                    sub.select(subRoot.get("studentProfile").get("id"))
-                            .where(subRoot.get("subSkill").get("id").in(subSkillIds));
-                    predicates.add(root.join("studentProfile").get("id").in(sub));
-                }
-            }
-            /** CREATED DATE FILTER*/
             if (filters.containsKey("createdOn") && !filters.get("createdOn").isBlank()) {
+
                 String createdOn = filters.get("createdOn");
                 LocalDateTime now = LocalDateTime.now();
 
                 switch (createdOn) {
-                    case "TODAY" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.toLocalDate().atStartOfDay()));
-                    case "YESTERDAY" -> predicates.add(cb.between(root.get("createdDate"), now.minusDays(1).toLocalDate().atStartOfDay(), now.toLocalDate().atStartOfDay()));
-                    case "LAST_7_DAYS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusDays(7)));
-                    case "LAST_30_DAYS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusDays(30)));
-                    case "LAST_3_MONTHS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusMonths(3)));
-                    case "LAST_6_MONTHS" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusMonths(6)));
-                    case "LAST_1_YEAR" -> predicates.add(cb.greaterThanOrEqualTo(root.get("createdDate"), now.minusYears(1)));
-                    case "CUSTOM" -> {
-                        if (filters.containsKey("startDate")
-                                && filters.containsKey("endDate")) {
 
-                            LocalDateTime start = LocalDate.parse(
-                                            filters.get("startDate")
-                                    ).atStartOfDay();
+                    case "TODAY" ->
+                            predicates.add(cb.greaterThanOrEqualTo(root.get("updatedDate"), now.toLocalDate().atStartOfDay()));
 
-                            LocalDateTime end = LocalDate.parse(
-                                            filters.get("endDate")
-                                    ).atTime(LocalTime.MAX);
+                    case "LAST_7_DAYS" ->
+                            predicates.add(cb.greaterThanOrEqualTo(root.get("updatedDate"), now.minusDays(7)));
 
-                            predicates.add(cb.between(
-                                            root.get("createdDate"),
-                                            start,
-                                            end
-                                    )
-                            );
-                        }
-                    }
+                    case "LAST_30_DAYS" ->
+                            predicates.add(cb.greaterThanOrEqualTo(root.get("updatedDate"), now.minusDays(30)));
                 }
             }
-
             query.distinct(true);
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
         Page<UserDetails> users = userDetailsRepository.findAll(spec, pageable);
+        Page<UserDetailsDTO> dtoPage = users.map(this::mapToUserDTO);
+        enrichAddressNames(dtoPage.getContent());
 
-        return users.map(this::mapToUserDTO);
+        return dtoPage;
     }
 
     private Long parseLongFilter(String filterName, String rawValue) {
         try {
             return Long.valueOf(rawValue.trim());
+
         } catch (NumberFormatException ex) {
             logger.warn("Invalid {} filter value rejected :: value={}", filterName, rawValue);
             throw new InvalidRequestException("Invalid value for filter '" + filterName + "': " + rawValue);
@@ -1200,6 +1174,46 @@ public class UserService {
             }
         }
         return dto;
+    }
+    private void enrichAddressNames(List<UserDetailsDTO> dtos) {
+
+        Set<Long> countryIds = new HashSet<>();
+        Set<Long> stateIds = new HashSet<>();
+        Set<Long> cityIds = new HashSet<>();
+
+        for (UserDetailsDTO dto : dtos) {
+            AddressDTO address = dto.getAddress();
+            if (address == null) continue;
+            parseLongSafe(address.getCountryCode()).ifPresent(countryIds::add);
+            parseLongSafe(address.getStateCode()).ifPresent(stateIds::add);
+            parseLongSafe(address.getCity()).ifPresent(cityIds::add);
+        }
+
+        Map<Long, String> countryNames = countryRepository.findAllById(countryIds).stream()
+                .collect(Collectors.toMap(Country::getId, Country::getCountryName));
+
+        Map<Long, String> stateNames = stateRepository.findAllById(stateIds).stream()
+                .collect(Collectors.toMap(State::getId, State::getStateName));
+
+        Map<Long, String> cityNames = cityRepository.findAllById(cityIds).stream()
+                .collect(Collectors.toMap(City::getId, City::getCityName));
+
+        for (UserDetailsDTO dto : dtos) {
+            AddressDTO address = dto.getAddress();
+            if (address == null) continue;
+            parseLongSafe(address.getCountryCode()).ifPresent(id -> address.setCountryName(countryNames.get(id)));
+            parseLongSafe(address.getStateCode()).ifPresent(id -> address.setStateName(stateNames.get(id)));
+            parseLongSafe(address.getCity()).ifPresent(id -> address.setCityName(cityNames.get(id)));
+        }
+    }
+
+    private Optional<Long> parseLongSafe(String raw) {
+        if (raw == null || raw.isBlank()) return Optional.empty();
+        try {
+            return Optional.of(Long.valueOf(raw.trim()));
+        } catch (NumberFormatException e) {
+            return Optional.empty();
+        }
     }
 
     @Transactional

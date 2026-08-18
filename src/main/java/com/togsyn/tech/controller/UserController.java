@@ -22,7 +22,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -264,13 +266,8 @@ public class UserController {
         return ResponseEntity.ok(
                 List.of(
                         Map.of("code", "TODAY", "name", "Today"),
-                        Map.of("code", "YESTERDAY", "name", "Yesterday"),
-                        Map.of("code", "LAST_7_DAYS", "name", "Past Week"),
-                        Map.of("code", "LAST_30_DAYS", "name", "Past Month"),
-                        Map.of("code", "LAST_3_MONTHS", "name", "Past 3 Months"),
-                        Map.of("code", "LAST_6_MONTHS", "name", "Past 6 Months"),
-                        Map.of("code", "LAST_1_YEAR", "name", "Past Year"),
-                        Map.of("code", "CUSTOM", "name", "Custom Range")
+                        Map.of("code", "LAST_7_DAYS", "name", "Last 7 days"),
+                        Map.of("code", "LAST_30_DAYS", "name", "Last 30 days")
                 )
         );
     }
@@ -282,16 +279,22 @@ public class UserController {
     public ResponseEntity<Page<UserDetailsDTO>> getOppositeUsers(
             @RequestParam String role,
             @RequestParam Map<String, String> filters,
-            Pageable pageable) {
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @AuthenticationPrincipal Jwt jwt) {
+        String callerUserId = jwt.getSubject();
 
-        return ResponseEntity.ok(
-                userService.getOppositeUsers(
-                        role,
-                        pageable,
-                        filters
+
+        Pageable pageable = PageRequest.of(page, size, Sort.by(
+                        Sort.Direction.DESC,
+                        "updatedDate"
                 )
         );
 
+        return ResponseEntity.ok(
+                userService.getOppositeUsers(callerUserId, role, pageable, filters
+                )
+        );
     }
 
     /**
