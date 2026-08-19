@@ -23,6 +23,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
@@ -631,7 +632,7 @@ public class UserService {
 
         profile.setMode(dto.getMode());
 
-        profile.setLearningGoal(dto.getLearningGoal());
+        profile.setAboutMe(dto.getAboutMe());
 
         profile.setBudget(dto.getBudget());
 
@@ -1217,7 +1218,7 @@ public class UserService {
     }
 
     @Transactional
-    public UserDetailsDTO viewUserProfile(String viewerUserId, String targetUserId) {
+    public ProfileViewResponseDTO viewUserProfile(String viewerUserId, String targetUserId) {
 
         logger.info("Viewer:{} requested profile of:{}", viewerUserId, targetUserId);
 
@@ -1225,36 +1226,50 @@ public class UserService {
             logger.info("Self-view detected, skipping charge. userId:{}", viewerUserId);
             UserDetails self = userDetailsRepository.findByUserId(viewerUserId);
             if (self == null) {
-                logger.warn("Viewer not found for userId:{}", viewerUserId);
                 throw new UserNotFoundException("Viewer not found");
             }
-            return mapToUserDTO(self);
+            ProfileViewResponseDTO resp = new ProfileViewResponseDTO();
+            resp.setProfile(mapToUserDTO(self));
+            enrichAddressNames(List.of(resp.getProfile()));
+            resp.setAmountCharged(null);
+            resp.setAlreadyUnlocked(false);
+            Wallet selfWallet = walletRepository.findByUserDetails_Id(self.getId());
+            if (selfWallet != null) {
+                resp.setRemainingBalance(selfWallet.getBalance());
+            }
+
+            return resp;
         }
 
         UserDetails viewer = userDetailsRepository.findByUserId(viewerUserId);
         if (viewer == null) {
-            logger.warn("Viewer not found for userId:{}", viewerUserId);
             throw new UserNotFoundException("Viewer not found");
         }
 
         UserDetails target = userDetailsRepository.findByUserId(targetUserId);
         if (target == null) {
-            logger.warn("Target user not found for userId:{}", targetUserId);
             throw new UserNotFoundException("Target user not found");
         }
 
         boolean alreadyUnlocked = contactUnlockRepository.existsByUnlockedByAndTargetUser(viewer, target);
         if (alreadyUnlocked) {
-            logger.info("Profile already unlocked. Viewer:{} Target:{}", viewerUserId, targetUserId);
-            recordView(viewer, target);
-            return mapToUserDTO(target);
+            logger.info("Profile already unlocked, no new charge or view record. Viewer:{} Target:{}", viewerUserId, targetUserId);
+
+            ProfileViewResponseDTO resp = new ProfileViewResponseDTO();
+            resp.setProfile(mapToUserDTO(target));
+            enrichAddressNames(List.of(resp.getProfile()));
+            resp.setAmountCharged(null);
+            resp.setAlreadyUnlocked(true);
+            Wallet viewerWalletForBalance = walletRepository.findByUserDetails_Id(viewer.getId());
+            if (viewerWalletForBalance != null) {
+                resp.setRemainingBalance(viewerWalletForBalance.getBalance());
+            }
+            return resp;
         }
 
+
         Wallet viewerWallet = walletRepository.findByUserDetails_IdForUpdate(viewer.getId())
-                .orElseThrow(() -> {
-                    logger.warn("Wallet not found for viewer:{}", viewerUserId);
-                    return new WalletNotFoundException("Wallet not found for viewer");
-                });
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found for viewer"));
 
         String viewerCountry = resolveCountryName(
                 viewer.getAddress() != null ? viewer.getAddress().getCountryCode() : null);
@@ -1270,19 +1285,22 @@ public class UserService {
         } else if (viewerIsIndian) {
             amountCharged = new BigDecimal("20");
         } else if (targetIsIndian) {
-            amountCharged = new BigDecimal("10"); // fixed: threshold now matches charge
+            amountCharged = new BigDecimal("10");
         } else {
             amountCharged = new BigDecimal("20");
         }
 
         if (viewerWallet.getBalance().compareTo(amountCharged) < 0) {
-            logger.warn("Insufficient balance for profile view. viewer:{} balance:{} required:{}",
-                    viewerUserId, viewerWallet.getBalance(), amountCharged);
             throw new InsufficientBalanceException("Insufficient balance. This action requires " + amountCharged);
         }
 
         viewerWallet.setBalance(viewerWallet.getBalance().subtract(amountCharged));
         walletRepository.save(viewerWallet);
+        walletService.createTransaction(
+                viewerWallet.getWalletId(),
+                amountCharged,
+                "CONTACT_UNLOCK",
+                "SUCCESS");
 
         ContactUnlock unlock = new ContactUnlock();
         unlock.setUnlockedBy(viewer);
@@ -1294,20 +1312,52 @@ public class UserService {
         try {
             contactUnlockRepository.save(unlock);
         } catch (DataIntegrityViolationException e) {
-            logger.warn("Concurrent duplicate unlock detected, reverting charge. viewer:{} target:{}",
+            logger.warn("Concurrent duplicate unlock detected :: viewer:{} target:{} — refund happens in fresh transaction",
                     viewerUserId, targetUserId);
-            viewerWallet.setBalance(viewerWallet.getBalance().add(amountCharged));
-            walletRepository.save(viewerWallet);
-            return mapToUserDTO(target);
-        }
 
+            // The current transaction is aborted at the DB level after this failure —
+            // any further query on it will also fail. Refund and re-fetch must run
+            // in a NEW transaction, not this one.
+            refundAfterDuplicateUnlock(viewer.getId(), amountCharged);
+
+            return buildAlreadyUnlockedResponse(viewerUserId, targetUserId);
+        }
         logger.info("Wallet deducted successfully. Remaining balance:{} for viewer:{}",
                 viewerWallet.getBalance(), viewerUserId);
 
         maybeNotifyLowBalance(viewer, viewerWallet.getBalance());
         recordView(viewer, target);
 
-        return mapToUserDTO(target);
+        ProfileViewResponseDTO resp = new ProfileViewResponseDTO();
+        resp.setProfile(mapToUserDTO(target));
+        enrichAddressNames(List.of(resp.getProfile()));   // ← add
+        resp.setAmountCharged(amountCharged);
+        resp.setRemainingBalance(viewerWallet.getBalance());
+        resp.setAlreadyUnlocked(false);
+        return resp;
+    }
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void refundAfterDuplicateUnlock(Long viewerUserDetailsId, BigDecimal amountCharged) {
+        Wallet viewerWallet = walletRepository.findByUserDetails_IdForUpdate(viewerUserDetailsId)
+                .orElseThrow(() -> new WalletNotFoundException("Wallet not found for viewer"));
+        viewerWallet.setBalance(viewerWallet.getBalance().add(amountCharged));
+        walletRepository.save(viewerWallet);
+    }
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public ProfileViewResponseDTO buildAlreadyUnlockedResponse(String viewerUserId, String targetUserId) {
+        UserDetails viewer = userDetailsRepository.findByUserId(viewerUserId);
+        UserDetails target = userDetailsRepository.findByUserId(targetUserId);
+
+        ProfileViewResponseDTO resp = new ProfileViewResponseDTO();
+        resp.setProfile(mapToUserDTO(target));
+        resp.setAmountCharged(null);
+        resp.setAlreadyUnlocked(true);
+
+        Wallet viewerWallet = walletRepository.findByUserDetails_Id(viewer.getId());
+        if (viewerWallet != null) {
+            resp.setRemainingBalance(viewerWallet.getBalance());
+        }
+        return resp;
     }
 
     private void recordView(UserDetails viewer, UserDetails target) {
@@ -1317,6 +1367,44 @@ public class UserService {
         viewCount.setViewedAt(LocalDateTime.now());
         viewCountRepository.save(viewCount);
         logger.info("Profile view recorded. Viewer:{} Target:{}", viewer.getUserId(), target.getUserId());
+    }
+    // UserService.java
+    public ViewCostResponseDTO getViewCost(String viewerUserId, String targetUserId) {
+        if (viewerUserId.equals(targetUserId)) {
+            ViewCostResponseDTO r = new ViewCostResponseDTO();
+            r.setAmount(BigDecimal.ZERO);
+            r.setAlreadyUnlocked(true);
+            return r;
+        }
+
+        UserDetails viewer = userDetailsRepository.findByUserId(viewerUserId);
+        if (viewer == null) throw new UserNotFoundException("Viewer not found");
+        UserDetails target = userDetailsRepository.findByUserId(targetUserId);
+        if (target == null) throw new UserNotFoundException("Target user not found");
+
+        boolean alreadyUnlocked = contactUnlockRepository.existsByUnlockedByAndTargetUser(viewer, target);
+        ViewCostResponseDTO r = new ViewCostResponseDTO();
+        r.setAlreadyUnlocked(alreadyUnlocked);
+        if (alreadyUnlocked) {
+            r.setAmount(BigDecimal.ZERO);
+            return r;
+        }
+
+        String viewerCountry = resolveCountryName(
+                viewer.getAddress() != null ? viewer.getAddress().getCountryCode() : null);
+        String targetCountry = resolveCountryName(
+                target.getAddress() != null ? target.getAddress().getCountryCode() : null);
+        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry);
+        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
+
+        BigDecimal amount;
+        if (viewerIsIndian && targetIsIndian) amount = new BigDecimal("10");
+        else if (viewerIsIndian) amount = new BigDecimal("20");
+        else if (targetIsIndian) amount = new BigDecimal("10");
+        else amount = new BigDecimal("20");
+
+        r.setAmount(amount);
+        return r;
     }
 
     private void maybeNotifyLowBalance(UserDetails viewer, BigDecimal balance) {

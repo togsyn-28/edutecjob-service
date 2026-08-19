@@ -126,16 +126,16 @@ public class WalletService {
 
         order.setStatus("COMPLETED");
         paymentOrderRepository.save(order);
+        createTransaction(
+                wallet.getWalletId(),
+                order.getAmount(),
+                "RECHARGE",
+                "SUCCESS",
+                order.getGatewayOrderId(),
+                request.getRazorpayPaymentId()
+        );
 
-        WalletTransaction txn = WalletTransaction.builder()
-                .walletId(wallet.getWalletId())
-                .amount(order.getAmount())
-                .txnType("RECHARGE")
-                .status("SUCCESS")
-                .gatewayOrderId(order.getGatewayOrderId())
-                .gatewayPaymentId(request.getRazorpayPaymentId())
-                .build();
-        txnRepo.save(txn);
+
 
         logger.info("Wallet credited after verified payment. userId:{} amount:{} newBalance:{}",
                 userId, order.getAmount(), wallet.getBalance());
@@ -206,13 +206,12 @@ public class WalletService {
         wallet.setBalance(wallet.getBalance().subtract(amount));
         walletRepo.save(wallet);
 
-        WalletTransaction txn = WalletTransaction.builder()
-                .walletId(wallet.getWalletId())
-                .amount(amount)
-                .txnType("DEBIT") // fixes WALLET-007 — was incorrectly "RECHARGE"
-                .status("SUCCESS")
-                .build();
-        txnRepo.save(txn);
+        createTransaction(
+                wallet.getWalletId(),
+                amount,
+                "DEBIT",
+                "SUCCESS");
+
 
         logger.info("Wallet payment successful. userId:{} amount:{} remainingBalance:{}",
                 userId, amount, wallet.getBalance());
@@ -287,5 +286,42 @@ public class WalletService {
             logger.error("Failed to compute HMAC signature", e);
             throw new PaymentVerificationException("Unable to verify payment signature");
         }
+
     }
+    private void createTransaction (
+            Long walletId,
+            BigDecimal amount,
+            String txnType,
+            String status,
+            String gatewayOrderId,
+            String gatewayPaymentId){
+
+        WalletTransaction txn = WalletTransaction.builder()
+                .walletId(walletId)
+                .amount(amount)
+                .txnType(txnType)
+                .status(status)
+                .gatewayOrderId(gatewayOrderId)
+                .gatewayPaymentId(gatewayPaymentId)
+                .build();
+
+        txnRepo.save(txn);
+    }
+
+    public void createTransaction(
+            Long walletId,
+            BigDecimal amount,
+            String txnType,
+            String status) {
+
+        WalletTransaction txn = WalletTransaction.builder()
+                .walletId(walletId)
+                .amount(amount)
+                .txnType(txnType)
+                .status(status)
+                .build();
+
+        txnRepo.save(txn);
+    }
+
 }

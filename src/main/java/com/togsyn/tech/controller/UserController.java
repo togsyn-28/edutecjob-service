@@ -1,9 +1,6 @@
 package com.togsyn.tech.controller;
 
-import com.togsyn.tech.dto.JobSeekerProfileDTO;
-import com.togsyn.tech.dto.NotificationDTO;
-import com.togsyn.tech.dto.UserDetailsDTO;
-import com.togsyn.tech.dto.UserRoleRequest;
+import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.JobSeekerProfile;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.entity.Skill;
@@ -178,20 +175,14 @@ public class UserController {
     /**
      * VIEW PROFILE
      */
-    /**
-     * VIEW PROFILE
-     */
     @GetMapping("/{viewerUserId}/view/{targetUserId}")
-    public ResponseEntity<UserDetailsDTO> viewUserProfile(
+    public ResponseEntity<ProfileViewResponseDTO> viewUserProfile(
             @PathVariable String viewerUserId,
             @PathVariable String targetUserId,
             @AuthenticationPrincipal Jwt jwt) {
 
         String callerUserId = jwt.getSubject();
 
-        // Fixes VULN-STU-002/004/006: endpoint had no ownership check, letting
-        // any authenticated user charge ANY wallet by supplying a different
-        // viewerUserId, and accepted the path params without restriction.
         if (callerUserId == null || !callerUserId.equals(viewerUserId)) {
             logger.warn("Blocked IDOR attempt on profile view/wallet charge :: caller={} tried to view as viewer={} target={}",
                     callerUserId, viewerUserId, targetUserId);
@@ -203,6 +194,18 @@ public class UserController {
         return ResponseEntity.ok(
                 userService.viewUserProfile(viewerUserId, targetUserId)
         );
+    }
+    @GetMapping("/{viewerUserId}/view-cost/{targetUserId}")
+    public ResponseEntity<ViewCostResponseDTO> getViewCost(
+            @PathVariable String viewerUserId,
+            @PathVariable String targetUserId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+        if (callerUserId == null || !callerUserId.equals(viewerUserId)) {
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+        return ResponseEntity.ok(userService.getViewCost(viewerUserId, targetUserId));
     }
 
     /**

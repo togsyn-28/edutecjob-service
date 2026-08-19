@@ -17,7 +17,7 @@ public class StudentProfileDTO {
 
     private String mode;
 
-    private String learningGoal;
+    private String aboutMe;
 
     private BigDecimal budget;
 

@@ -22,8 +22,8 @@ public class StudentProfile {
     private String qualification;
 
     private String mode;
-
-    private String learningGoal;
+    @Column(columnDefinition = "TEXT")
+    private String aboutMe;
 
     private BigDecimal budget;
 
