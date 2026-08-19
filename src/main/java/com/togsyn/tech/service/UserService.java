@@ -1012,6 +1012,17 @@ public class UserService {
                 logger.info("Applying gender filter :: gender={}", filters.get("gender"));
                 predicates.add(cb.equal(cb.lower(profileJoin.get("gender")), filters.get("gender").toLowerCase()));
             }
+            if (filters.containsKey("mode")
+                    && !filters.get("mode").isBlank()
+                    && profileJoin != null) {
+
+                predicates.add(
+                        cb.equal(
+                                cb.lower(profileJoin.get("mode")),
+                                filters.get("mode").toLowerCase()
+                        )
+                );
+            }
             if (subSkillIdsForSpec.isEmpty()) {
                 predicates.add(cb.disjunction()); // never fall back to "all users"
             } else if ("TEACHER".equalsIgnoreCase(oppositeRole)) {
@@ -1723,5 +1734,40 @@ public class UserService {
         }
 
         logger.info("Account deletion completed :: userId={}", userId);
+    }
+    public List<ProfileViewerDTO> getProfileViewers(String userId) {
+
+        List<ViewCount> views = viewCountRepository
+                        .findByViewed_UserIdOrderByViewedAtDesc(userId);
+
+        return views.stream()
+                .map(view -> {
+
+                    UserDetails viewer = view.getViewer();
+
+                    ProfileViewerDTO dto = new ProfileViewerDTO();
+
+                    dto.setUserId(viewer.getUserId());
+
+                    dto.setName(viewer.getFirstName()
+                                    + " "
+                                    + viewer.getLastName()
+                    );
+
+                    dto.setEmail(viewer.getEmail());
+
+                    dto.setViewedAt(view.getViewedAt());
+                    if (viewer.getTeacherProfile() != null) {
+                        dto.setRole("Teacher");
+                        dto.setBudget(viewer.getTeacherProfile().getBudget());
+                    }
+                    else if (viewer.getStudentProfile() != null) {
+                        dto.setRole("Student");
+                        dto.setBudget(viewer.getStudentProfile().getBudget());
+                    }
+                    return dto;
+
+                })
+                .toList();
     }
 }

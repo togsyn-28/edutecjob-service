@@ -441,4 +441,13 @@ public class UserController {
         return ResponseEntity.ok(s3Key);
     }
 
+    @GetMapping("/profile-viewers/{userId}")
+    public ResponseEntity<List<ProfileViewerDTO>>
+    getProfileViewers(@PathVariable String userId) {
+
+        return ResponseEntity.ok(userService
+                .getProfileViewers(userId)
+        );
+    }
+
 }
