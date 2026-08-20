@@ -1,6 +1,7 @@
 package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.*;
+import com.togsyn.tech.entity.CandidateShortlist;
 import com.togsyn.tech.entity.CategoryField;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.service.CategoryFieldService;
@@ -535,6 +536,54 @@ public class CategoryFieldController {
                         )
         );
 
+    }
+    @PostMapping("/shortlist")
+    public ResponseEntity<String> shortlistCandidate(
+            @RequestBody ShortListRequest request) {
+
+        String response = categoryFieldService.shortlistCandidate(
+                request.getRecruiterUserId(),
+                request.getCandidateUserId()
+        );
+
+        return ResponseEntity.ok(response);
+    }
+    @GetMapping("/shortlisted-count")
+    public ResponseEntity<Map<String, Long>>
+    getShortlistedCount(
+            @RequestParam String recruiterUserId) {
+
+        Long count =
+                categoryFieldService
+                        .getShortlistedCount(
+                                recruiterUserId);
+
+        return ResponseEntity.ok(
+                Map.of("count", count)
+        );
+    }
+    @GetMapping("/shortlisted")
+    public ResponseEntity<List<ShortlistedCandidateDTO>>
+    getShortlistedCandidates(
+            @RequestParam String recruiterUserId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getShortlistedCandidates(
+                                recruiterUserId)
+        );
+    }
+    @DeleteMapping("/remove-shortlist")
+    public ResponseEntity<String>
+    removeShortlist(
+            @RequestBody ShortListRequest request) {
+
+        return ResponseEntity.ok(
+                categoryFieldService.removeShortlist(
+                        request.getRecruiterUserId(),
+                        request.getCandidateUserId()
+                )
+        );
     }
 
 

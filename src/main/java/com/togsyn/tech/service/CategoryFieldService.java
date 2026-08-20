@@ -142,6 +142,9 @@ public class CategoryFieldService {
     @Autowired
     private S3Service s3Service;
 
+    @Autowired
+    private CandidateShortlistRepository candidateShortlistRepository;
+
 
 
 
@@ -1646,12 +1649,12 @@ public class CategoryFieldService {
                     return new WalletNotFoundException("Wallet not found");
                 });
 
-        BigDecimal unlockCost = new BigDecimal("50.00");
+        BigDecimal unlockCost = new BigDecimal("10.00");
 
         if (recruiterWallet.getBalance().compareTo(unlockCost) < 0) {
             log.warn("Insufficient balance for contact unlock. recruiter:{} balance:{} required:{}",
                     recruiterUserId, recruiterWallet.getBalance(), unlockCost);
-            throw new InsufficientBalanceException("Need at least ₹50 to unlock contact details.");
+            throw new InsufficientBalanceException("Need at least ₹10 to unlock contact details.");
         }
 
         recruiterWallet.setBalance(recruiterWallet.getBalance().subtract(unlockCost));
@@ -1933,6 +1936,114 @@ public class CategoryFieldService {
         );
 
     }
+    @Transactional
+    public String shortlistCandidate(
+            String recruiterUserId,
+            String candidateUserId) {
+
+        if (candidateShortlistRepository
+                .existsByRecruiterUserIdAndCandidateUserId(
+                        recruiterUserId,
+                        candidateUserId)) {
+
+            return "Candidate already shortlisted";
+        }
+
+        CandidateShortlist shortlist =
+                new CandidateShortlist();
+
+        shortlist.setRecruiterUserId(recruiterUserId);
+        shortlist.setCandidateUserId(candidateUserId);
+        shortlist.setShortlistedAt(LocalDateTime.now());
+
+        candidateShortlistRepository.save(shortlist);
+
+        return "Candidate shortlisted successfully";
+    }
+    public Long getShortlistedCount(
+            String recruiterUserId) {
+
+        return candidateShortlistRepository
+                .countByRecruiterUserId(
+                        recruiterUserId);
+    }
+    public List<ShortlistedCandidateDTO> getShortlistedCandidates(
+            String recruiterUserId) {
+
+        List<CandidateShortlist> shortlist =
+                candidateShortlistRepository
+                        .findByRecruiterUserId(recruiterUserId);
+
+        List<ShortlistedCandidateDTO> result =
+                new ArrayList<>();
+
+        for (CandidateShortlist item : shortlist) {
+
+            UserDetails candidate =
+                    userDetailsRepository
+                            .findByUserId(item.getCandidateUserId());
+
+            if (candidate == null) {
+                continue;
+            }
+
+            ShortlistedCandidateDTO dto =
+                    new ShortlistedCandidateDTO();
+
+            dto.setUserId(candidate.getUserId());
+
+            dto.setFullName(
+                    candidate.getFirstName() + " "
+                            + candidate.getLastName()
+            );
+            if (candidate.getJobSeekerProfile() != null) {
+
+                dto.setLocation(
+                        candidate.getJobSeekerProfile()
+                                .getCurrentLocation()
+                );
+
+            } else {
+
+                dto.setLocation("");
+
+            }
+
+
+
+            if (candidate.getJobSeekerProfile() != null) {
+
+                dto.setHeadline(
+                        candidate.getJobSeekerProfile()
+                                .getHeadLine()
+                );
+
+            } else {
+
+                dto.setHeadline("");
+
+            }
+
+            result.add(dto);
+        }
+
+        return result;
+    }
+    @Transactional
+    public String removeShortlist(
+            String recruiterUserId,
+            String candidateUserId) {
+
+        candidateShortlistRepository
+                .deleteByRecruiterUserIdAndCandidateUserId(
+                        recruiterUserId,
+                        candidateUserId
+                );
+
+        return "Shortlist removed successfully";
+    }
+
+
 
 
 }
