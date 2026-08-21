@@ -13,4 +13,6 @@ public class ShortlistedCandidateDTO {
 
     private String location;
 
+    private Long profileId;
+
 }

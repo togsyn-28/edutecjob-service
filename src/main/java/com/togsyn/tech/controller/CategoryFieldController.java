@@ -106,6 +106,16 @@ public class CategoryFieldController {
                 )
         );
     }
+    @GetMapping("/job-dynamic-data-display/{jobId}")
+    public ResponseEntity<?> getJobDynamicDataDisplay(
+            @PathVariable Long jobId) {
+
+        return ResponseEntity.ok(
+                categoryFieldService
+                        .getJobDynamicRequirementsDisplay(jobId)
+        );
+
+    }
 
     @GetMapping("/job-dynamic-data/{jobId}")
     public ResponseEntity<?> getJobDynamicData(
