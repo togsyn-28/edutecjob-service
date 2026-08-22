@@ -84,6 +84,7 @@ public class SignUpService {
             Wallet wallet = new Wallet();
             wallet.setUserDetails(user);
             wallet.setBalance(BigDecimal.ZERO);
+            wallet.setCurrencyCode(country.getCurrencyCode());
             walletRepository.save(wallet);
             log.info("Wallet created successfully for userId:{}", user.getId());
 

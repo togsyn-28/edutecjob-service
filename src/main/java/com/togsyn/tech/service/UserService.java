@@ -4,6 +4,7 @@ import com.togsyn.tech.dto.*;
 
 
 import com.togsyn.tech.entity.*;
+import com.togsyn.tech.entity.Currency;
 import com.togsyn.tech.event.ProfileSkillsUpdatedEvent;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
@@ -125,6 +126,9 @@ public class UserService {
 
     @Autowired
     private ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    private CurrencyRepository currencyRepository;
 
 
 
@@ -1090,12 +1094,7 @@ public class UserService {
     }
 
     private UserDetailsDTO mapToUserDTO(UserDetails user) {
-        logger.info(
-                "EMAIL={} FIRSTNAME={} LASTNAME={}",
-                user.getEmail(),
-                user.getFirstName(),
-                user.getLastName()
-        );
+
         UserDetailsDTO dto = modelMapper.map(user, UserDetailsDTO.class);
         dto.setRoles(user.getUserRoles()
                 .stream()
@@ -1185,6 +1184,25 @@ public class UserService {
                 dto.setProfilePhoto(user.getProfilePhoto());
             }
         }
+        Wallet wallet = walletRepository.findByUserDetails_Id(user.getId());
+
+        if (wallet != null) {
+
+            WalletDTO walletDTO = new WalletDTO();
+
+            walletDTO.setWalletId(wallet.getWalletId());
+            walletDTO.setBalance(wallet.getBalance().intValue());
+            walletDTO.setUpdatedAt(wallet.getUpdatedAt());
+
+            Currency currency = currencyRepository
+                    .findById(wallet.getCurrencyCode())
+                    .orElseThrow();
+
+            walletDTO.setCurrencyCode(wallet.getCurrencyCode());
+            walletDTO.setCurrencySymbol(currency.getSymbol());
+
+            dto.setWallet(walletDTO);
+        }
         return dto;
     }
     private void enrichAddressNames(List<UserDetailsDTO> dtos) {
@@ -1247,6 +1265,9 @@ public class UserService {
             Wallet selfWallet = walletRepository.findByUserDetails_Id(self.getId());
             if (selfWallet != null) {
                 resp.setRemainingBalance(selfWallet.getBalance());
+                Currency currency = currencyRepository.findById(selfWallet.getCurrencyCode()).orElseThrow();
+                resp.setCurrencyCode(selfWallet.getCurrencyCode());
+                resp.setCurrencySymbol(currency.getSymbol());
             }
 
             return resp;
@@ -1274,6 +1295,13 @@ public class UserService {
             Wallet viewerWalletForBalance = walletRepository.findByUserDetails_Id(viewer.getId());
             if (viewerWalletForBalance != null) {
                 resp.setRemainingBalance(viewerWalletForBalance.getBalance());
+
+                Currency currency = currencyRepository
+                        .findById(viewerWalletForBalance.getCurrencyCode())
+                        .orElseThrow();
+
+                resp.setCurrencyCode(viewerWalletForBalance.getCurrencyCode());
+                resp.setCurrencySymbol(currency.getSymbol());
             }
             return resp;
         }
@@ -1282,24 +1310,32 @@ public class UserService {
         Wallet viewerWallet = walletRepository.findByUserDetails_IdForUpdate(viewer.getId())
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found for viewer"));
 
-        String viewerCountry = resolveCountryName(
-                viewer.getAddress() != null ? viewer.getAddress().getCountryCode() : null);
-        String targetCountry = resolveCountryName(
-                target.getAddress() != null ? target.getAddress().getCountryCode() : null);
+        String viewerCountry = viewer.getMobileCountry().getCountryCode();
+        String targetCountry = target.getMobileCountry().getCountryCode();
+        boolean viewerIsIndian = "IND".equalsIgnoreCase(viewerCountry);
 
-        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry);
-        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
-
+        boolean targetIsIndian = "IND".equalsIgnoreCase(targetCountry);
         BigDecimal amountCharged;
-        if (viewerIsIndian && targetIsIndian) {
-            amountCharged = new BigDecimal("10");
-        } else if (viewerIsIndian) {
-            amountCharged = new BigDecimal("20");
-        } else if (targetIsIndian) {
-            amountCharged = new BigDecimal("10");
+
+        if (viewerIsIndian) {
+            if (targetIsIndian) {
+                amountCharged = BigDecimal.valueOf(10);
+            } else {
+                amountCharged = BigDecimal.valueOf(20);
+            }
+
         } else {
-            amountCharged = new BigDecimal("20");
+
+            amountCharged = BigDecimal.ONE;
         }
+        logger.info(
+                "VIEW CHARGE => viewerCountry={} targetCountry={} amount={}",
+                viewerCountry,
+                targetCountry,
+                amountCharged
+        );
+
+
 
         if (viewerWallet.getBalance().compareTo(amountCharged) < 0) {
             throw new InsufficientBalanceException("Insufficient balance. This action requires " + amountCharged);
@@ -1345,6 +1381,13 @@ public class UserService {
         resp.setAmountCharged(amountCharged);
         resp.setRemainingBalance(viewerWallet.getBalance());
         resp.setAlreadyUnlocked(false);
+
+        Currency currency = currencyRepository
+                .findById(viewerWallet.getCurrencyCode())
+                .orElseThrow();
+
+        resp.setCurrencyCode(viewerWallet.getCurrencyCode());
+        resp.setCurrencySymbol(currency.getSymbol());
         return resp;
     }
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -1401,19 +1444,38 @@ public class UserService {
             return r;
         }
 
-        String viewerCountry = resolveCountryName(
-                viewer.getAddress() != null ? viewer.getAddress().getCountryCode() : null);
-        String targetCountry = resolveCountryName(
-                target.getAddress() != null ? target.getAddress().getCountryCode() : null);
-        boolean viewerIsIndian = "India".equalsIgnoreCase(viewerCountry);
-        boolean targetIsIndian = "India".equalsIgnoreCase(targetCountry);
+        String viewerCountry =
+                viewer.getMobileCountry().getCountryCode();
+
+        String targetCountry =
+                target.getMobileCountry().getCountryCode();
+
+        boolean viewerIsIndian =
+                "IND".equalsIgnoreCase(viewerCountry);
+
+        boolean targetIsIndian =
+                "IND".equalsIgnoreCase(targetCountry);
 
         BigDecimal amount;
-        if (viewerIsIndian && targetIsIndian) amount = new BigDecimal("10");
-        else if (viewerIsIndian) amount = new BigDecimal("20");
-        else if (targetIsIndian) amount = new BigDecimal("10");
-        else amount = new BigDecimal("20");
 
+        if (viewerIsIndian) {
+
+            if (targetIsIndian) {
+                amount = BigDecimal.valueOf(10);
+            } else {
+                amount = BigDecimal.valueOf(20);
+            }
+
+        } else {
+
+            amount = BigDecimal.ONE;
+        }
+        logger.info(
+                "VIEW COST => viewerCountry={} targetCountry={} amount={}",
+                viewerCountry,
+                targetCountry,
+                amount
+        );
         r.setAmount(amount);
         return r;
     }

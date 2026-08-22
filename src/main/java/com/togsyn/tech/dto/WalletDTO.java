@@ -10,4 +10,8 @@ public class WalletDTO {
     private Long walletId;
     private Integer balance;
     private LocalDateTime updatedAt;
+
+    private String currencyCode;
+    private String currencySymbol;
+
 }

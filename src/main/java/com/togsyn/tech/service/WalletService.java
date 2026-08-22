@@ -1,6 +1,7 @@
 package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.RazorpayVerifyRequestDto;
+import com.togsyn.tech.dto.WalletBalanceDTO;
 import com.togsyn.tech.entity.*;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
@@ -29,6 +30,7 @@ public class WalletService {
     @Autowired private WalletTransactionRepository txnRepo;
     @Autowired private UserDetailsRepository userDetailsRepository;
     @Autowired private PaymentOrderRepository paymentOrderRepository;
+    @Autowired private CurrencyRepository currencyRepository;
 
     @Value("${payment.razorpay.key-secret}")
     private String razorpayKeySecret;
@@ -245,7 +247,8 @@ public class WalletService {
         String url;
         Map<String, Object> payload = new HashMap<>();
         payload.put("amount", amount);
-        String currency = method.equals("razorpay") ? "INR" : "usd";
+        Wallet wallet = getOrCreateWallet(userId);
+        String currency = wallet.getCurrencyCode();
         payload.put("currency", currency);
 
         org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
@@ -288,17 +291,22 @@ public class WalletService {
         }
 
     }
-    private void createTransaction (
+    private void createTransaction(
             Long walletId,
             BigDecimal amount,
             String txnType,
             String status,
             String gatewayOrderId,
-            String gatewayPaymentId){
+            String gatewayPaymentId) {
+
+        Wallet wallet = walletRepo.findById(walletId)
+                .orElseThrow(() ->
+                        new WalletNotFoundException("Wallet not found"));
 
         WalletTransaction txn = WalletTransaction.builder()
                 .walletId(walletId)
                 .amount(amount)
+                .currencyCode(wallet.getCurrencyCode())
                 .txnType(txnType)
                 .status(status)
                 .gatewayOrderId(gatewayOrderId)
@@ -314,14 +322,43 @@ public class WalletService {
             String txnType,
             String status) {
 
+        Wallet wallet = walletRepo.findById(walletId)
+                .orElseThrow(() ->
+                        new WalletNotFoundException("Wallet not found"));
+
         WalletTransaction txn = WalletTransaction.builder()
                 .walletId(walletId)
                 .amount(amount)
+                .currencyCode(wallet.getCurrencyCode())
                 .txnType(txnType)
                 .status(status)
                 .build();
 
         txnRepo.save(txn);
+    }
+    public WalletBalanceDTO getWalletBalance(Long userId) {
+
+        Wallet wallet = walletRepo.findByUserDetails_Id(userId);
+
+        if (wallet == null) {
+            throw new WalletNotFoundException("Wallet not found");
+        }
+
+        Currency currency =
+                currencyRepository
+                        .findById(wallet.getCurrencyCode())
+                        .orElseThrow(() ->
+                                new RuntimeException(
+                                        "Currency not found: "
+                                                + wallet.getCurrencyCode()
+                                )
+                        );
+
+        return new WalletBalanceDTO(
+                wallet.getBalance(),
+                wallet.getCurrencyCode(),
+                currency.getSymbol()
+        );
     }
 
 }

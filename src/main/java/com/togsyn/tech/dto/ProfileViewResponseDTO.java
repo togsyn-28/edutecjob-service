@@ -10,4 +10,6 @@ public class ProfileViewResponseDTO {
     private BigDecimal amountCharged;
     private BigDecimal remainingBalance;
     private boolean alreadyUnlocked;
+    private String currencyCode;
+    private String currencySymbol;
 }

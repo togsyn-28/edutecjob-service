@@ -43,4 +43,7 @@ public class WalletTransaction {
     @CreationTimestamp
     private LocalDateTime createdAt =LocalDateTime.now();;
 
+    @Column(name = "currency_code", nullable = false)
+    private String currencyCode;
+
 }

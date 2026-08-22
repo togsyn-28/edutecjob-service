@@ -29,4 +29,6 @@ public class Wallet {
     @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
     private UserDetails userDetails;
 
+    @Column(name = "currency_code", nullable = false)
+    private String currencyCode;
 }

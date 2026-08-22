@@ -18,4 +18,7 @@ public class Country {
 
     @Column(name="dial_code")
     private String dialCode;
+
+    @Column(name = "currency_code")
+    private String currencyCode;
 }

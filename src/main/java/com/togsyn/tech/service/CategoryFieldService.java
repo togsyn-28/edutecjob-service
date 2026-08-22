@@ -2,8 +2,10 @@ package com.togsyn.tech.service;
 
 import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.*;
+import com.togsyn.tech.entity.Currency;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
+import com.togsyn.tech.entity.Wallet;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -145,6 +147,9 @@ public class CategoryFieldService {
 
     @Autowired
     private CandidateShortlistRepository candidateShortlistRepository;
+
+    @Autowired
+    private CurrencyRepository currencyRepository;
 
 
 
@@ -1673,12 +1678,23 @@ public class CategoryFieldService {
                     return new WalletNotFoundException("Wallet not found");
                 });
 
-        BigDecimal unlockCost = new BigDecimal("10.00");
-
+        BigDecimal unlockCost =
+                "INR".equalsIgnoreCase(recruiterWallet.getCurrencyCode())
+                        ? BigDecimal.TEN
+                        : BigDecimal.ONE;
         if (recruiterWallet.getBalance().compareTo(unlockCost) < 0) {
             log.warn("Insufficient balance for contact unlock. recruiter:{} balance:{} required:{}",
                     recruiterUserId, recruiterWallet.getBalance(), unlockCost);
-            throw new InsufficientBalanceException("Need at least ₹10 to unlock contact details.");
+            Currency currency = currencyRepository
+                    .findById(recruiterWallet.getCurrencyCode())
+                    .orElseThrow();
+
+            throw new InsufficientBalanceException(
+                    "Need at least "
+                            + currency.getSymbol()
+                            + unlockCost
+                            + " to unlock contact details."
+            );
         }
 
         recruiterWallet.setBalance(recruiterWallet.getBalance().subtract(unlockCost));
@@ -1687,6 +1703,7 @@ public class CategoryFieldService {
         WalletTransaction transaction = new WalletTransaction();
         transaction.setWalletId(recruiterWallet.getWalletId());
         transaction.setAmount(unlockCost);
+        transaction.setCurrencyCode(recruiterWallet.getCurrencyCode());
         transaction.setTxnType("CONTACT_UNLOCK");
         transaction.setStatus("SUCCESS");
         walletTransactionRepository.save(transaction);

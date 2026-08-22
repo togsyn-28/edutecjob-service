@@ -3,10 +3,12 @@ package com.togsyn.tech.controller;
 import com.togsyn.tech.dto.PayRequestDTO;
 import com.togsyn.tech.dto.RazorpayVerifyRequestDto;
 import com.togsyn.tech.dto.RechargeRequestDto;
+import com.togsyn.tech.dto.WalletBalanceDTO;
 import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.entity.Wallet;
 import com.togsyn.tech.entity.WalletTransaction;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
+import com.togsyn.tech.repo.CurrencyRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
 import com.togsyn.tech.service.WalletService;
 import jakarta.validation.Valid;
@@ -66,14 +68,21 @@ public class WalletController {
     }
 
     @PostMapping("/razorpay/verify")
-    public ResponseEntity<Wallet> verifyRazorpayPayment(
+    public ResponseEntity<BigDecimal> verifyRazorpayPayment(
             @AuthenticationPrincipal Jwt jwt,
             @Valid @RequestBody RazorpayVerifyRequestDto request) {
 
         Long userId = resolveUserId(jwt);
-        logger.info("Razorpay verify request received. userId:{}", userId);
-        Wallet wallet = walletService.verifyAndCreditRazorpay(userId, request);
-        return ResponseEntity.ok(wallet);
+
+        Wallet wallet =
+                walletService.verifyAndCreditRazorpay(
+                        userId,
+                        request
+                );
+
+        return ResponseEntity.ok(
+                wallet.getBalance()
+        );
     }
 
     @PostMapping("/pay")
@@ -87,10 +96,16 @@ public class WalletController {
     }
 
     @GetMapping("/balance")
-    public ResponseEntity<BigDecimal> getBalance(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<WalletBalanceDTO> getBalance(
+            @AuthenticationPrincipal Jwt jwt) {
+
         Long userId = resolveUserId(jwt);
-        return ResponseEntity.ok(walletService.getBalance(userId));
+
+        return ResponseEntity.ok(
+                walletService.getWalletBalance(userId)
+        );
     }
+
 
     @GetMapping("/transactions")
     public ResponseEntity<List<WalletTransaction>> getTransactions(@AuthenticationPrincipal Jwt jwt) {
