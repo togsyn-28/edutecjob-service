@@ -1,4 +1,4 @@
-image: atlassian/default-image:4
+image: eclipse-temurin:21-jdk
 
 pipelines:
   branches:
@@ -7,7 +7,11 @@ pipelines:
           name: Build and Push to ECR
           services:
             - docker
+          caches:
+            - gradle
           script:
+            - chmod +x ./gradlew
+            - ./gradlew build -x test
             - export IMAGE_TAG=$BITBUCKET_COMMIT
             - docker build -t edutecjob-service .
             - pipe: atlassian/aws-ecr-push-image:2.4.0
@@ -17,7 +21,6 @@ pipelines:
                 AWS_DEFAULT_REGION: ap-south-1
                 IMAGE_NAME: edutecjob-service
                 TAGS: '$IMAGE_TAG latest'
-
       - step:
           name: Deploy to EC2
           script:
