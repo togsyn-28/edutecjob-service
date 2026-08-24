@@ -36,6 +36,9 @@ public class WalletService {
     @Value("${payment.razorpay.key-secret}")
     private String razorpayKeySecret;
 
+    @Value("${payment.service.base-url}")
+    private String paymentServiceBaseUrl;
+
     @Transactional
     public Wallet createWallet(Long userId) {
         UserDetails user = userDetailsRepository.findById(userId)
@@ -258,9 +261,7 @@ public class WalletService {
         org.springframework.http.HttpEntity<Map<String, Object>> entity =
                 new org.springframework.http.HttpEntity<>(payload, headers);
 
-        url = method.equals("razorpay")
-                ? "http://localhost:8081/api/payments/razorpay/create-order"
-                : "http://localhost:8081/api/payments/stripe/create-checkout-session";
+        url = paymentServiceBaseUrl + "/razorpay/create-order";
 
         RestTemplate restTemplate = new RestTemplate();
         logger.info("Calling payment service. url:{}", url);
