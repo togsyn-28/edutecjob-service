@@ -5,6 +5,7 @@ import com.togsyn.tech.dto.WalletBalanceDTO;
 import com.togsyn.tech.entity.*;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
+import com.togsyn.tech.utility.Constants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -103,7 +104,7 @@ public class WalletService {
         }
 
         if (!"PENDING".equals(order.getStatus())) {
-            logger.warn("Payment order already finalized. orderId:{} status:{}",
+            logger.warn("Payment order already finalized. orderId:{} status:{}" ,
                     request.getRazorpayOrderId(), order.getStatus());
             throw new DuplicatePaymentException("This payment order has already been settled");
         }
@@ -126,7 +127,7 @@ public class WalletService {
         wallet.setBalance(wallet.getBalance().add(order.getAmount()));
         walletRepo.save(wallet);
 
-        order.setStatus("COMPLETED");
+        order.setStatus(Constants.ORDER_STATUS_COMPLETED);
         paymentOrderRepository.save(order);
         createTransaction(
                 wallet.getWalletId(),
