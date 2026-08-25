@@ -1,11 +1,11 @@
 package com.togsyn.tech.service;
 
-import com.togsyn.tech.entity.Wallet;
-import com.togsyn.tech.entity.WalletTransaction;
-import com.togsyn.tech.exception.InsufficientBalanceException;
-import com.togsyn.tech.exception.WalletNotFoundException;
-import com.togsyn.tech.repo.WalletRepository;
-import com.togsyn.tech.repo.WalletTransactionRepository;
+import com.togsyn.tech.dto.RazorpayVerifyRequestDto;
+import com.togsyn.tech.dto.WalletBalanceDTO;
+import com.togsyn.tech.entity.*;
+import com.togsyn.tech.entity.Currency;
+import com.togsyn.tech.exception.*;
+import com.togsyn.tech.repo.*;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,158 +13,402 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.web.client.ResourceAccessException;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+/**
+ * NOTE: WalletService.initiateRecharge() instantiates `new RestTemplate()`
+ * inline instead of having it injected, so the actual HTTP call to the
+ * payment service cannot be unit-tested here without either refactoring the
+ * service to accept an injected RestTemplate/bean, or reaching for
+ * heavier tools (WireMock, MockRestServiceServer against a real bean).
+ * This class only tests initiateRecharge's validation branch for that
+ * reason — I'd recommend injecting RestTemplate as a constructor/@Bean
+ * dependency so the happy path and gateway-failure paths become testable
+ * too.
+ */
 @ExtendWith(MockitoExtension.class)
 class WalletServiceTest {
 
+    private static final String RAZORPAY_SECRET = "test-secret";
+
     @Mock private WalletRepository walletRepo;
     @Mock private WalletTransactionRepository txnRepo;
+    @Mock private UserDetailsRepository userDetailsRepository;
+    @Mock private PaymentOrderRepository paymentOrderRepository;
+    @Mock private CurrencyRepository currencyRepository;
 
     private WalletService walletService;
 
     @BeforeEach
     void setUp() {
         walletService = new WalletService();
-        org.springframework.test.util.ReflectionTestUtils.setField(walletService, "walletRepo", walletRepo);
-        org.springframework.test.util.ReflectionTestUtils.setField(walletService, "txnRepo", txnRepo);
+        ReflectionTestUtils.setField(walletService, "walletRepo", walletRepo);
+        ReflectionTestUtils.setField(walletService, "txnRepo", txnRepo);
+        ReflectionTestUtils.setField(walletService, "userDetailsRepository", userDetailsRepository);
+        ReflectionTestUtils.setField(walletService, "paymentOrderRepository", paymentOrderRepository);
+        ReflectionTestUtils.setField(walletService, "currencyRepository", currencyRepository);
+        ReflectionTestUtils.setField(walletService, "razorpayKeySecret", RAZORPAY_SECRET);
+        ReflectionTestUtils.setField(walletService, "paymentServiceBaseUrl", "http://payment-service");
     }
 
-    private Wallet buildWallet(Long walletId, Double balance) {
+    private String hmacSha256(String data, String secret) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] hash = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        for (byte b : hash) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+
+    private Wallet buildWallet(Long walletId, String balance) {
         Wallet wallet = new Wallet();
         wallet.setWalletId(walletId);
-        wallet.setBalance(balance);
+        wallet.setBalance(new BigDecimal(balance));
+        wallet.setCurrencyCode("INR");
         return wallet;
     }
 
     // ---------- createWallet ----------
 
     @Test
-    void createWallet_ShouldSaveWalletWithZeroBalance() {
-        Wallet saved = buildWallet(1L, 0.0);
-        when(walletRepo.save(any(Wallet.class))).thenReturn(saved);
+    void createWallet_ShouldThrow_WhenUserNotFound() {
+        when(userDetailsRepository.findById(100L)).thenReturn(Optional.empty());
+        assertThrows(WalletNotFoundException.class, () -> walletService.createWallet(100L));
+        verify(walletRepo, never()).save(any());
+    }
+
+    @Test
+    void createWallet_ShouldPersistWalletWithZeroBalance() {
+        UserDetails user = new UserDetails();
+        user.setId(100L);
+        when(userDetailsRepository.findById(100L)).thenReturn(Optional.of(user));
+        when(walletRepo.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Wallet result = walletService.createWallet(100L);
 
-        ArgumentCaptor<Wallet> captor = ArgumentCaptor.forClass(Wallet.class);
-        verify(walletRepo).save(captor.capture());
-        assertThat(captor.getValue().getBalance()).isEqualTo(0.0);
-        assertThat(result).isEqualTo(saved);
+        assertThat(result.getBalance()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(result.getUserDetails()).isEqualTo(user);
     }
 
-    // ---------- rechargeWallet ----------
+    // ---------- verifyAndCreditRazorpay ----------
 
-    @Test
-    void rechargeWallet_ShouldThrow_WhenWalletNotFound() {
-        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(null);
-        assertThrows(WalletNotFoundException.class, () -> walletService.rechargeWallet(100L, 50.0));
-        verify(txnRepo, never()).save(any());
+    private RazorpayVerifyRequestDto buildVerifyRequest(String orderId, String paymentId, String signature) {
+        RazorpayVerifyRequestDto dto = new RazorpayVerifyRequestDto();
+        dto.setRazorpayOrderId(orderId);
+        dto.setRazorpayPaymentId(paymentId);
+        dto.setRazorpaySignature(signature);
+        return dto;
     }
 
     @Test
-    void rechargeWallet_ShouldIncreaseBalance_AndRecordTransaction() {
-        Wallet wallet = buildWallet(5L, 20.0);
-        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+    void verifyAndCreditRazorpay_ShouldThrow_WhenPaymentAlreadyProcessed() {
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(true);
 
-        Wallet result = walletService.rechargeWallet(100L, 50.0);
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", "sig");
 
-        assertThat(result.getBalance()).isEqualTo(70.0);
+        assertThrows(DuplicatePaymentException.class,
+                () -> walletService.verifyAndCreditRazorpay(100L, request));
+        verify(paymentOrderRepository, never()).findByGatewayOrderId(any());
+    }
+
+    @Test
+    void verifyAndCreditRazorpay_ShouldThrow_WhenOrderNotFound() {
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("order_1")).thenReturn(Optional.empty());
+
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", "sig");
+
+        assertThrows(PaymentOrderNotFoundException.class,
+                () -> walletService.verifyAndCreditRazorpay(100L, request));
+    }
+
+    @Test
+    void verifyAndCreditRazorpay_ShouldThrow_WhenOrderOwnedBySomeoneElse() {
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(999L) // different owner
+                .status("PENDING")
+                .amount(new BigDecimal("100"))
+                .build();
+
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("order_1")).thenReturn(Optional.of(order));
+
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", "sig");
+
+        assertThrows(UnauthorizedAccessException.class,
+                () -> walletService.verifyAndCreditRazorpay(100L, request));
+        verify(walletRepo, never()).findByUserDetails_IdForUpdate(any());
+    }
+
+    @Test
+    void verifyAndCreditRazorpay_ShouldThrow_WhenOrderAlreadySettled() {
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(100L)
+                .status("COMPLETED")
+                .amount(new BigDecimal("100"))
+                .build();
+
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("order_1")).thenReturn(Optional.of(order));
+
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", "sig");
+
+        assertThrows(DuplicatePaymentException.class,
+                () -> walletService.verifyAndCreditRazorpay(100L, request));
+    }
+
+    @Test
+    void verifyAndCreditRazorpay_ShouldMarkFailedAndThrow_WhenSignatureInvalid() {
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(100L)
+                .status("PENDING")
+                .amount(new BigDecimal("100"))
+                .build();
+
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("order_1")).thenReturn(Optional.of(order));
+
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", "totally-wrong-signature");
+
+        assertThrows(PaymentVerificationException.class,
+                () -> walletService.verifyAndCreditRazorpay(100L, request));
+
+        assertThat(order.getStatus()).isEqualTo("FAILED");
+        verify(paymentOrderRepository).save(order);
+        verify(walletRepo, never()).findByUserDetails_IdForUpdate(any());
+    }
+
+    @Test
+    void verifyAndCreditRazorpay_ShouldCreditWalletAndCompleteOrder_WhenSignatureValid() throws Exception {
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(100L)
+                .status("PENDING")
+                .amount(new BigDecimal("100"))
+                .gatewayOrderId("order_1")
+                .build();
+        Wallet wallet = buildWallet(1L, "50");
+
+        String validSignature = hmacSha256("order_1|pay_1", RAZORPAY_SECRET);
+
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("order_1")).thenReturn(Optional.of(order));
+        when(walletRepo.findByUserDetails_IdForUpdate(100L)).thenReturn(Optional.of(wallet));
+        when(walletRepo.findById(1L)).thenReturn(Optional.of(wallet));
+
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", validSignature);
+
+        Wallet result = walletService.verifyAndCreditRazorpay(100L, request);
+
+        assertThat(result.getBalance()).isEqualByComparingTo("150");
+        assertThat(order.getStatus()).isEqualTo("COMPLETED");
+        verify(walletRepo).save(wallet);
+        verify(paymentOrderRepository).save(order);
+
+        ArgumentCaptor<WalletTransaction> txnCaptor = ArgumentCaptor.forClass(WalletTransaction.class);
+        verify(txnRepo).save(txnCaptor.capture());
+        assertThat(txnCaptor.getValue().getTxnType()).isEqualTo("RECHARGE");
+        assertThat(txnCaptor.getValue().getStatus()).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void verifyAndCreditRazorpay_ShouldThrow_WhenWalletNotFound() throws Exception {
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(100L)
+                .status("PENDING")
+                .amount(new BigDecimal("100"))
+                .gatewayOrderId("order_1")
+                .build();
+
+        String validSignature = hmacSha256("order_1|pay_1", RAZORPAY_SECRET);
+
+        when(txnRepo.existsByGatewayPaymentId("pay_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("order_1")).thenReturn(Optional.of(order));
+        when(walletRepo.findByUserDetails_IdForUpdate(100L)).thenReturn(Optional.empty());
+
+        RazorpayVerifyRequestDto request = buildVerifyRequest("order_1", "pay_1", validSignature);
+
+        assertThrows(WalletNotFoundException.class,
+                () -> walletService.verifyAndCreditRazorpay(100L, request));
+    }
+
+    // ---------- creditFromStripeWebhook ----------
+
+    @Test
+    void creditFromStripeWebhook_ShouldThrow_WhenPaymentAlreadyProcessed() {
+        when(txnRepo.existsByGatewayPaymentId("pi_1")).thenReturn(true);
+
+        assertThrows(DuplicatePaymentException.class,
+                () -> walletService.creditFromStripeWebhook("sess_1", "pi_1"));
+        verify(paymentOrderRepository, never()).findByGatewayOrderId(any());
+    }
+
+    @Test
+    void creditFromStripeWebhook_ShouldThrow_WhenSessionNotFound() {
+        when(txnRepo.existsByGatewayPaymentId("pi_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("sess_1")).thenReturn(Optional.empty());
+
+        assertThrows(PaymentOrderNotFoundException.class,
+                () -> walletService.creditFromStripeWebhook("sess_1", "pi_1"));
+    }
+
+    @Test
+    void creditFromStripeWebhook_ShouldThrow_WhenAlreadySettled() {
+        PaymentOrder order = PaymentOrder.builder().userId(100L).status("COMPLETED")
+                .amount(new BigDecimal("100")).build();
+        when(txnRepo.existsByGatewayPaymentId("pi_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("sess_1")).thenReturn(Optional.of(order));
+
+        assertThrows(DuplicatePaymentException.class,
+                () -> walletService.creditFromStripeWebhook("sess_1", "pi_1"));
+    }
+
+    @Test
+    void creditFromStripeWebhook_ShouldCreditWalletAndSaveTransaction_WhenValid() {
+        PaymentOrder order = PaymentOrder.builder()
+                .userId(100L).status("PENDING").amount(new BigDecimal("75")).build();
+        Wallet wallet = buildWallet(1L, "25");
+
+        when(txnRepo.existsByGatewayPaymentId("pi_1")).thenReturn(false);
+        when(paymentOrderRepository.findByGatewayOrderId("sess_1")).thenReturn(Optional.of(order));
+        when(walletRepo.findByUserDetails_IdForUpdate(100L)).thenReturn(Optional.of(wallet));
+
+        walletService.creditFromStripeWebhook("sess_1", "pi_1");
+
+        assertThat(wallet.getBalance()).isEqualByComparingTo("100");
+        assertThat(order.getStatus()).isEqualTo("COMPLETED");
         verify(walletRepo).save(wallet);
 
-        ArgumentCaptor<WalletTransaction> captor = ArgumentCaptor.forClass(WalletTransaction.class);
-        verify(txnRepo).save(captor.capture());
-        assertThat(captor.getValue().getWalletId()).isEqualTo(5L);
-        assertThat(captor.getValue().getAmount()).isEqualTo(50.0);
-        assertThat(captor.getValue().getTxnType()).isEqualTo("RECHARGE");
-        assertThat(captor.getValue().getStatus()).isEqualTo("SUCCESS");
+        ArgumentCaptor<WalletTransaction> txnCaptor = ArgumentCaptor.forClass(WalletTransaction.class);
+        verify(txnRepo).save(txnCaptor.capture());
+        assertThat(txnCaptor.getValue().getGatewayPaymentId()).isEqualTo("pi_1");
     }
 
     // ---------- payFromWallet ----------
 
     @Test
     void payFromWallet_ShouldThrow_WhenWalletNotFound() {
-        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(null);
-        assertThrows(WalletNotFoundException.class, () -> walletService.payFromWallet(100L, 10.0));
+        when(walletRepo.findByUserDetails_IdForUpdate(100L)).thenReturn(Optional.empty());
+
+        assertThrows(WalletNotFoundException.class,
+                () -> walletService.payFromWallet(100L, new BigDecimal("10")));
     }
 
     @Test
     void payFromWallet_ShouldThrow_WhenInsufficientBalance() {
-        Wallet wallet = buildWallet(5L, 5.0);
-        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        Wallet wallet = buildWallet(1L, "5");
+        when(walletRepo.findByUserDetails_IdForUpdate(100L)).thenReturn(Optional.of(wallet));
 
-        assertThrows(InsufficientBalanceException.class, () -> walletService.payFromWallet(100L, 10.0));
+        assertThrows(InsufficientBalanceException.class,
+                () -> walletService.payFromWallet(100L, new BigDecimal("10")));
         verify(walletRepo, never()).save(any());
     }
 
     @Test
-    void payFromWallet_ShouldDeductBalance_AndRecordTransaction() {
-        Wallet wallet = buildWallet(5L, 50.0);
-        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+    void payFromWallet_ShouldDebitAndRecordTransaction_WhenSufficientBalance() {
+        Wallet wallet = buildWallet(1L, "50");
+        when(walletRepo.findByUserDetails_IdForUpdate(100L)).thenReturn(Optional.of(wallet));
+        when(walletRepo.findById(1L)).thenReturn(Optional.of(wallet));
 
-        Wallet result = walletService.payFromWallet(100L, 20.0);
+        Wallet result = walletService.payFromWallet(100L, new BigDecimal("20"));
 
-        assertThat(result.getBalance()).isEqualTo(30.0);
+        assertThat(result.getBalance()).isEqualByComparingTo("30");
         verify(walletRepo).save(wallet);
-        verify(txnRepo).save(any(WalletTransaction.class));
+
+        ArgumentCaptor<WalletTransaction> txnCaptor = ArgumentCaptor.forClass(WalletTransaction.class);
+        verify(txnRepo).save(txnCaptor.capture());
+        assertThat(txnCaptor.getValue().getTxnType()).isEqualTo("DEBIT");
     }
 
-    // ---------- getBalance ----------
+    // ---------- getBalance / getTransactions ----------
 
     @Test
-    void getBalance_ShouldThrow_WhenWalletNotFound() {
+    void getBalance_ShouldReturnZero_WhenWalletDoesNotExist() {
         when(walletRepo.findByUserDetails_Id(100L)).thenReturn(null);
-        assertThrows(WalletNotFoundException.class, () -> walletService.getBalance(100L));
+        assertThat(walletService.getBalance(100L)).isEqualByComparingTo(BigDecimal.ZERO);
     }
 
     @Test
-    void getBalance_ShouldReturnBalance() {
-        Wallet wallet = buildWallet(5L, 42.0);
+    void getBalance_ShouldReturnWalletBalance_WhenWalletExists() {
+        Wallet wallet = buildWallet(1L, "77");
         when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
-
-        assertThat(walletService.getBalance(100L)).isEqualTo(42.0);
+        assertThat(walletService.getBalance(100L)).isEqualByComparingTo("77");
     }
 
-    // ---------- getTransactions ----------
-
     @Test
-    void getTransactions_ShouldThrow_WhenWalletNotFound() {
+    void getTransactions_ShouldReturnEmptyList_WhenWalletDoesNotExist() {
         when(walletRepo.findByUserDetails_Id(100L)).thenReturn(null);
-        assertThrows(WalletNotFoundException.class, () -> walletService.getTransactions(100L));
+        assertThat(walletService.getTransactions(100L)).isEmpty();
+        verify(txnRepo, never()).findByWalletId(any());
     }
 
     @Test
-    void getTransactions_ShouldReturnList() {
-        Wallet wallet = buildWallet(5L, 10.0);
+    void getTransactions_ShouldReturnWalletTransactions_WhenWalletExists() {
+        Wallet wallet = buildWallet(1L, "10");
         when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
-        when(txnRepo.findByWalletId(5L)).thenReturn(List.of(new WalletTransaction()));
+        when(txnRepo.findByWalletId(1L)).thenReturn(List.of(new WalletTransaction()));
 
-        List<WalletTransaction> result = walletService.getTransactions(100L);
-
-        assertThat(result).hasSize(1);
+        assertThat(walletService.getTransactions(100L)).hasSize(1);
     }
 
-    // ---------- initiateRecharge ----------
-    // NOTE: this method builds its own RestTemplate internally rather than using an injected
-    // bean, so we can't mock the actual HTTP call here. These tests exercise the header/URL
-    // branch logic and expect the real network call to fail against localhost:8081 (nothing
-    // listens there in a test run), which still covers those lines via a connection exception.
+    // ---------- initiateRecharge (validation branch only — see class-level note) ----------
 
     @Test
-    void initiateRecharge_ShouldStripBearerPrefix_AndTargetRazorpayUrl() {
-        assertThrows(ResourceAccessException.class, () ->
-                walletService.initiateRecharge(100L, 500, "razorpay", "Bearer sometoken"));
+    void initiateRecharge_ShouldThrow_WhenAmountIsNull() {
+        assertThrows(InvalidRequestException.class,
+                () -> walletService.initiateRecharge(100L, null, "razorpay", "Bearer token"));
+        verify(paymentOrderRepository, never()).save(any());
     }
 
     @Test
-    void initiateRecharge_ShouldHandleTokenWithoutBearerPrefix_AndTargetStripeUrl() {
-        assertThrows(ResourceAccessException.class, () ->
-                walletService.initiateRecharge(100L, 500, "stripe", "sometoken"));
+    void initiateRecharge_ShouldThrow_WhenAmountIsZeroOrNegative() {
+        assertThrows(InvalidRequestException.class,
+                () -> walletService.initiateRecharge(100L, 0, "razorpay", "Bearer token"));
+        assertThrows(InvalidRequestException.class,
+                () -> walletService.initiateRecharge(100L, -5, "razorpay", "Bearer token"));
+    }
+
+    // ---------- getWalletBalance ----------
+
+    @Test
+    void getWalletBalance_ShouldThrow_WhenWalletNotFound() {
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(null);
+        assertThrows(WalletNotFoundException.class, () -> walletService.getWalletBalance(100L));
+    }
+
+    @Test
+    void getWalletBalance_ShouldThrow_WhenCurrencyNotFound() {
+        Wallet wallet = buildWallet(1L, "50");
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        when(currencyRepository.findById("INR")).thenReturn(Optional.empty());
+
+        assertThrows(RuntimeException.class, () -> walletService.getWalletBalance(100L));
+    }
+
+    @Test
+    void getWalletBalance_ShouldReturnDto_WhenWalletAndCurrencyFound() {
+        Wallet wallet = buildWallet(1L, "50");
+        Currency currency = new Currency();
+        currency.setSymbol("\u20B9");
+
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        when(currencyRepository.findById("INR")).thenReturn(Optional.of(currency));
+
+        WalletBalanceDTO result = walletService.getWalletBalance(100L);
+
+        assertThat(result.balance()).isEqualByComparingTo("50");
+        assertThat(result.currencyCode()).isEqualTo("INR");
+        assertThat(result.currencySymbol()).isEqualTo("\u20B9");
     }
 }

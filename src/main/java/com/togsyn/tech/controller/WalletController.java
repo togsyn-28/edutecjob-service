@@ -33,6 +33,7 @@ public class WalletController {
     @Autowired private WalletService walletService;
     @Autowired private UserDetailsRepository userDetailsRepository;
 
+
     // Matches the pattern used throughout UserController: jwt.getSubject() is the
     // business userId (String); WalletService keys off UserDetails.id (Long).
     private Long resolveUserId(Jwt jwt) {

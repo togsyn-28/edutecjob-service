@@ -98,7 +98,7 @@ public class CategoryFieldService {
     private WalletRepository walletRepository;
 
     @Autowired
-    private  WalletTransactionRepository walletTransactionRepository;
+    private WalletTransactionRepository walletTransactionRepository;
 
     @Autowired
     private MachineExpertiseRepository machineExpertiseRepository;
@@ -152,21 +152,23 @@ public class CategoryFieldService {
     private CurrencyRepository currencyRepository;
 
 
-
-
-
-
-
     public List<CategoryField> getCategoryFields(Long skillId) {
 
-        return categoryFieldRepository.findBySkillId(skillId);
+        log.debug("Fetching category fields :: skillId={}", skillId);
+
+        List<CategoryField> fields = categoryFieldRepository.findBySkillId(skillId);
+
+        log.debug("Category fields fetched :: skillId={} count={}", skillId, fields.size());
+
+        return fields;
 
     }
 
 
-
     @Transactional
     public void saveDynamicData(JobSeekerDynamicDataDTO dto, String callerUserId) {
+
+        log.info("Saving dynamic data :: caller={} skillId={}", callerUserId, dto.getSkillId());
 
         jobSeekerDynamicDataRepository
                 .deleteByUserIdAndSkillId(callerUserId, dto.getSkillId());
@@ -192,13 +194,16 @@ public class CategoryFieldService {
 
             jobSeekerDynamicDataRepository.save(data);
         }
-    }
 
+        log.info("Dynamic data saved successfully :: caller={} skillId={}", callerUserId, dto.getSkillId());
+    }
 
 
     public Map<String, String> getDynamicData(
             String userId,
             Long skillId) {
+
+        log.debug("Fetching dynamic data :: userId={} skillId={}", userId, skillId);
 
         List<JobSeekerDynamicData> data =
                 jobSeekerDynamicDataRepository
@@ -218,16 +223,21 @@ public class CategoryFieldService {
             );
         }
 
+        log.debug("Dynamic data fetched :: userId={} skillId={} fieldCount={}", userId, skillId, result.size());
+
         return result;
     }
 
     public Long getSelectedCategory(String userId) {
+
+        log.debug("Fetching selected category :: userId={}", userId);
 
         List<JobSeekerDynamicData> data =
                 jobSeekerDynamicDataRepository
                         .findByUserId(userId);
 
         if (data.isEmpty()) {
+            log.debug("No selected category found :: userId={}", userId);
             return null;
         }
 
@@ -236,6 +246,8 @@ public class CategoryFieldService {
 
     public List<Company> getCompanies() {
 
+        log.debug("Fetching all companies");
+
         return companyRepository.findAll();
 
     }
@@ -243,6 +255,8 @@ public class CategoryFieldService {
     @Transactional
     public void saveJobDynamicRequirements(
             JobDynamicRequirementDTO dto) {
+
+        log.info("Saving job dynamic requirements :: jobId={}", dto.getJobId());
 
         jobDynamicRequirementRepository
                 .deleteByJobId(
@@ -272,16 +286,24 @@ public class CategoryFieldService {
             jobDynamicRequirementRepository
                     .save(data);
         }
+
+        log.info("Job dynamic requirements saved successfully :: jobId={}", dto.getJobId());
     }
+
     @Transactional
     public Long saveJob(JobDTO dto, String callerUserId) {
+
+        log.info("Saving job :: caller={} jobId={}", callerUserId, dto.getId());
 
         Job job;
 
         if (dto.getId() != null) {
 
             job = jobRepository.findById(dto.getId())
-                    .orElseThrow(() -> new JobNotFoundException("Job not found: " + dto.getId()));
+                    .orElseThrow(() -> {
+                        log.warn("Job not found for update :: caller={} jobId={}", callerUserId, dto.getId());
+                        return new JobNotFoundException("Job not found: " + dto.getId());
+                    });
 
             if (!job.getCreatedByUserId().equals(callerUserId)) {
                 log.warn("Blocked IDOR attempt on job save :: caller={} job={} owner={}",
@@ -312,10 +334,14 @@ public class CategoryFieldService {
 
         Job savedJob = jobRepository.save(job);
 
+        log.info("Job saved successfully :: caller={} jobId={}", callerUserId, savedJob.getId());
+
         return savedJob.getId();
     }
 
     public Map<String, Object> getJobDynamicRequirements(Long jobId) {
+
+        log.debug("Fetching job dynamic requirements :: jobId={}", jobId);
 
         List<JobDynamicRequirement> data = jobDynamicRequirementRepository.findByJobId(jobId);
 
@@ -339,7 +365,6 @@ public class CategoryFieldService {
                 result.put("skills", skillIds);
 
 
-
             } else {
                 result.put(item.getFieldKey(), item.getFieldValue());
             }
@@ -347,7 +372,10 @@ public class CategoryFieldService {
 
         return result;
     }
+
     public Map<String, Object> getJobDynamicRequirementsDisplay(Long jobId) {
+
+        log.debug("Fetching job dynamic requirements for display :: jobId={}", jobId);
 
         List<JobDynamicRequirement> data =
                 jobDynamicRequirementRepository.findByJobId(jobId);
@@ -370,6 +398,8 @@ public class CategoryFieldService {
     getRecruiterCategoryFields(
             Long skillId) {
 
+        log.debug("Fetching recruiter-visible category fields :: skillId={}", skillId);
+
         return categoryFieldRepository
                 .findBySkillIdAndRecruiterVisibleTrue(
                         skillId
@@ -377,7 +407,9 @@ public class CategoryFieldService {
 
     }
 
-    public List<Job> getJobs( String userId) {
+    public List<Job> getJobs(String userId) {
+
+        log.debug("Fetching jobs created by user :: userId={}", userId);
 
         return jobRepository
                 .findByCreatedByUserIdOrderByCreatedAtDesc(userId)
@@ -393,12 +425,20 @@ public class CategoryFieldService {
 
     public Job getJob(Long jobId) {
 
+        log.debug("Fetching job details :: jobId={}", jobId);
+
+        // TODO: bare orElseThrow() throws NoSuchElementException, which isn't handled
+        // by GlobalExceptionHandler explicitly and falls through to the generic 500 handler.
+        // Left unchanged per "no business logic changes" instruction — flagging for a future fix.
         return jobRepository
                 .findById(jobId)
                 .orElseThrow();
 
     }
+
     public long getJobCount(String userId) {
+
+        log.debug("Fetching job count :: userId={}", userId);
 
         return jobRepository.countByCreatedByUserId(userId);
 
@@ -407,21 +447,30 @@ public class CategoryFieldService {
     @Transactional
     public String applyJob(Long jobId, String userId) {
 
+        log.info("Job application requested :: userId={} jobId={}", userId, jobId);
+
         JobSeekerProfile profile =
                 jobSeekerProfileRepository
                         .findByUserDetailsUserId(userId)
-                        .orElseThrow(() -> new ProfileNotFoundException(
-                                "Job seeker profile not found for userId: " + userId));
+                        .orElseThrow(() -> {
+                            log.warn("Job seeker profile not found :: userId={}", userId);
+                            return new ProfileNotFoundException(
+                                    "Job seeker profile not found for userId: " + userId);
+                        });
 
         Job job =
                 jobRepository
                         .findById(jobId)
-                        .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
+                        .orElseThrow(() -> {
+                            log.warn("Job not found for application :: userId={} jobId={}", userId, jobId);
+                            return new JobNotFoundException("Job not found: " + jobId);
+                        });
 
         boolean alreadyApplied = jobApplicationRepository
                 .existsByJobIdAndJobSeekerProfile_Id(job.getId(), profile.getId());
 
         if (alreadyApplied) {
+            log.info("Duplicate application blocked :: userId={} jobId={}", userId, jobId);
             return "Already Applied";
         }
 
@@ -434,11 +483,15 @@ public class CategoryFieldService {
 
         jobApplicationRepository.save(application);
 
+        log.info("Job application submitted successfully :: userId={} jobId={}", userId, jobId);
+
         return "Application Submitted Successfully";
     }
 
 
     public long getAppliedJobCount(String userId) {
+
+        log.debug("Fetching applied job count :: userId={}", userId);
 
         return jobApplicationRepository.findByJobSeekerProfile_UserDetails_UserId(
                         userId
@@ -449,8 +502,13 @@ public class CategoryFieldService {
 
     public List<JobApplication> getApplicants(Long jobId, String callerUserId) {
 
+        log.debug("Fetching applicants :: caller={} jobId={}", callerUserId, jobId);
+
         Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
+                .orElseThrow(() -> {
+                    log.warn("Job not found while fetching applicants :: caller={} jobId={}", callerUserId, jobId);
+                    return new JobNotFoundException("Job not found: " + jobId);
+                });
 
         if (!job.getCreatedByUserId().equals(callerUserId)) {
             log.warn("Blocked IDOR attempt on job-applicants :: caller={} job={} owner={}",
@@ -460,11 +518,15 @@ public class CategoryFieldService {
 
         return jobApplicationRepository.findByJob_Id(jobId);
     }
+
     public Map<String, Object> getCandidateProfile(
             Long profileId,
             String recruiterUserId
     ) {
 
+        log.info("Recruiter viewing candidate profile :: recruiter={} profileId={}", recruiterUserId, profileId);
+
+        // TODO: bare orElseThrow() throws NoSuchElementException, same note as getJob() above.
         JobSeekerProfile profile =
                 jobSeekerProfileRepository
                         .findById(profileId)
@@ -563,7 +625,7 @@ public class CategoryFieldService {
                                         .getUserId()
                         );
 
-        Map<String,Object> dynamicFields =
+        Map<String, Object> dynamicFields =
                 new HashMap<>();
 
         for (JobSeekerDynamicData data : dynamicData) {
@@ -587,8 +649,8 @@ public class CategoryFieldService {
                 )
         );
 
-
-
+        log.debug("Candidate profile resolved :: recruiter={} profileId={} contactUnlocked={}",
+                recruiterUserId, profileId, contactUnlocked);
 
         return response;
     }
@@ -597,13 +659,14 @@ public class CategoryFieldService {
     public long getApplicantsCount(
             String userId) {
 
+        log.debug("Fetching applicants count :: userId={}", userId);
+
         return jobApplicationRepository
                 .countByJob_CreatedByUserId(
                         userId
                 );
 
     }
-
 
 
     public List<Map<String, Object>> getMatchingCandidates(
@@ -615,7 +678,9 @@ public class CategoryFieldService {
             String profileUpdated,
             Long noticePeriodId,
             int page,
-            int size){
+            int size) {
+
+        log.info("Matching candidates search :: caller={} jobId={} page={} size={}", userId, jobId, page, size);
 
         final Integer filterMinExperience;
         final Integer filterMaxExperience;
@@ -645,12 +710,12 @@ public class CategoryFieldService {
         }
 
         Job targetJob;
-        if (jobId != null){
-            targetJob= jobRepository.findById(jobId)
-                    .filter(j ->j.getCreatedByUserId().equals(userId))
-                    .orElseThrow(()->{
-                        log.warn("Blocked IDOR attempt on matching-candidates :: caller ={}",
-                                userId,jobId);
+        if (jobId != null) {
+            targetJob = jobRepository.findById(jobId)
+                    .filter(j -> j.getCreatedByUserId().equals(userId))
+                    .orElseThrow(() -> {
+                        log.warn("Blocked IDOR attempt on matching-candidates :: caller={} jobId={}",
+                                userId, jobId);
                         return new UnauthorizedAccessException("Job not found or not owned by caller");
                     });
 
@@ -658,11 +723,11 @@ public class CategoryFieldService {
             targetJob = jobRepository.findTopByCreatedByUserIdOrderByCreatedAtDesc(userId);
 
         }
-        if (targetJob == null){
+        if (targetJob == null) {
+            log.debug("No target job resolved for matching-candidates :: caller={}", userId);
             return List.of();
         }
         Long categoryId = targetJob.getCategoryId();
-
 
 
         boolean filtersApplied =
@@ -697,7 +762,7 @@ public class CategoryFieldService {
 
         }
 
-        return candidates.stream()
+        List<Map<String, Object>> result = candidates.stream()
                 .filter(profile -> !Boolean.TRUE.equals(profile.getUserDetails()
                         .getDeleted()))
                 .map(profile -> {
@@ -721,7 +786,6 @@ public class CategoryFieldService {
                             profile.getUserDetails()
                                     .getLastName()
                     );
-
 
 
                     candidate.put(
@@ -760,8 +824,6 @@ public class CategoryFieldService {
                                         + " = "
                                         + data.getFieldValue()
                         );
-
-
 
 
                         if ("skills".equalsIgnoreCase(
@@ -849,7 +911,6 @@ public class CategoryFieldService {
                                             profile.getUserDetails().getUserId(),
                                             userId
                                     );
-
 
 
                     candidate.put(
@@ -982,13 +1043,17 @@ public class CategoryFieldService {
 
                 .toList();
 
+        log.debug("Matching candidates resolved :: caller={} resultCount={}", userId, result.size());
 
+        return result;
 
 
     }
 
     public List<JobApplication>
     getAppliedJobs(String userId) {
+
+        log.debug("Fetching applied jobs :: userId={}", userId);
 
         return jobApplicationRepository
                 .findByJobSeekerProfile_UserDetails_UserId(
@@ -999,8 +1064,13 @@ public class CategoryFieldService {
     @Transactional
     public void activateJob(Long jobId, String callerUserId) {
 
+        log.info("Activating job :: caller={} jobId={}", callerUserId, jobId);
+
         Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
+                .orElseThrow(() -> {
+                    log.warn("Job not found for activation :: caller={} jobId={}", callerUserId, jobId);
+                    return new JobNotFoundException("Job not found: " + jobId);
+                });
 
         if (!job.getCreatedByUserId().equals(callerUserId)) {
             log.warn("Blocked IDOR attempt on job activate :: caller={} job={} owner={}",
@@ -1010,13 +1080,20 @@ public class CategoryFieldService {
 
         job.setActive(true);
         jobRepository.save(job);
+
+        log.info("Job activated successfully :: caller={} jobId={}", callerUserId, jobId);
     }
 
     @Transactional
     public void deactivateJob(Long jobId, String callerUserId) {
 
+        log.info("Deactivating job :: caller={} jobId={}", callerUserId, jobId);
+
         Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new JobNotFoundException("Job not found: " + jobId));
+                .orElseThrow(() -> {
+                    log.warn("Job not found for deactivation :: caller={} jobId={}", callerUserId, jobId);
+                    return new JobNotFoundException("Job not found: " + jobId);
+                });
 
         if (!job.getCreatedByUserId().equals(callerUserId)) {
             log.warn("Blocked IDOR attempt on job deactivate :: caller={} job={} owner={}",
@@ -1026,6 +1103,8 @@ public class CategoryFieldService {
 
         job.setActive(false);
         jobRepository.save(job);
+
+        log.info("Job deactivated successfully :: caller={} jobId={}", callerUserId, jobId);
     }
 
     private static final List<String> ALLOWED_ROLES = List.of(
@@ -1049,8 +1128,11 @@ public class CategoryFieldService {
             case "role_job_seeker" -> {
                 JobSeekerProfile profile = jobSeekerProfileRepository
                         .findByUserDetailsUserId(userId)
-                        .orElseThrow(() -> new ProfileNotFoundException(
-                                "Job seeker profile not found for userId: " + userId));
+                        .orElseThrow(() -> {
+                            log.warn("Job seeker profile not found for status update :: userId={}", userId);
+                            return new ProfileNotFoundException(
+                                    "Job seeker profile not found for userId: " + userId);
+                        });
                 profile.setActive(dto.getActive());
                 jobSeekerProfileRepository.save(profile);
             }
@@ -1058,8 +1140,11 @@ public class CategoryFieldService {
             case "role_teacher" -> {
                 TeacherProfile profile = teacherProfileRepository
                         .findByUserDetails_UserId(userId)
-                        .orElseThrow(() -> new ProfileNotFoundException(
-                                "Teacher profile not found for userId: " + userId));
+                        .orElseThrow(() -> {
+                            log.warn("Teacher profile not found for status update :: userId={}", userId);
+                            return new ProfileNotFoundException(
+                                    "Teacher profile not found for userId: " + userId);
+                        });
                 profile.setActive(dto.getActive());
                 teacherProfileRepository.save(profile);
             }
@@ -1067,8 +1152,11 @@ public class CategoryFieldService {
             case "role_student" -> {
                 StudentProfile profile = studentProfileRepository
                         .findByUserDetails_UserId(userId)
-                        .orElseThrow(() -> new ProfileNotFoundException(
-                                "Student profile not found for userId: " + userId));
+                        .orElseThrow(() -> {
+                            log.warn("Student profile not found for status update :: userId={}", userId);
+                            return new ProfileNotFoundException(
+                                    "Student profile not found for userId: " + userId);
+                        });
                 profile.setActive(dto.getActive());
                 studentProfileRepository.save(profile);
             }
@@ -1089,7 +1177,10 @@ public class CategoryFieldService {
         log.info("Profile status updated successfully :: userId={}, role={}, active={}",
                 userId, dto.getRole(), dto.getActive());
     }
+
     public List<NoticePeriod> getNoticePeriods() {
+
+        log.debug("Fetching notice periods");
 
         return noticePeriodRepository.findAll();
 
@@ -1098,25 +1189,32 @@ public class CategoryFieldService {
 
     public List<LicenseType> getLicenseTypes() {
 
+        log.debug("Fetching license types");
+
         return licenseTypeRepository.findAll();
 
     }
 
-    public List<VehicleType> getVehicleTypes(){
-        return  vehicleTypeRepository.findAll();
+    public List<VehicleType> getVehicleTypes() {
+        log.debug("Fetching vehicle types");
+        return vehicleTypeRepository.findAll();
     }
 
     public List<MedicalQualification> getMedicalQualifications() {
+        log.debug("Fetching medical qualifications");
         return medicalQualificationRepository.findAll();
     }
 
-    public List<MedicalSpecialization> getMedicalSecialization(){
+    public List<MedicalSpecialization> getMedicalSecialization() {
+        log.debug("Fetching medical specializations");
         return medicalSpecializationRepository.findAll();
     }
 
     public boolean hasApplied(
             Long jobId,
             String userId) {
+
+        log.debug("Checking hasApplied :: jobId={} userId={}", jobId, userId);
 
         return jobApplicationRepository
                 .existsByJob_IdAndJobSeekerProfile_UserDetails_UserId(
@@ -1139,6 +1237,9 @@ public class CategoryFieldService {
             String userId,
             int page,
             int size) {
+
+        log.info("All-jobs search :: searchText={} categoryId={} userId={} page={} size={}",
+                searchText, categoryId, userId, page, size);
 
         final BigDecimal filterMinSalary;
         final BigDecimal filterMaxSalary;
@@ -1188,8 +1289,6 @@ public class CategoryFieldService {
             filterMaxExperience = null;
 
         }
-
-
 
 
         Long resolvedCategoryId = categoryId;
@@ -1277,6 +1376,8 @@ public class CategoryFieldService {
 
         result.addAll(localJobs);
 
+        log.debug("Local jobs resolved :: count={}", localJobs.size());
+
         // Adzuna Jobs - restricted to the matching Adzuna category tag
         // (this is priority #2: external jobs are appended after ours)
 
@@ -1303,6 +1404,8 @@ public class CategoryFieldService {
         }
 
         result.addAll(adzunaJobs);
+
+        log.debug("Adzuna jobs merged :: count={}", adzunaJobs.size());
 
         // Search Filters
 
@@ -1507,6 +1610,8 @@ public class CategoryFieldService {
 
         if (start >= result.size()) {
 
+            log.debug("All-jobs search page out of range :: start={} totalSize={}", start, result.size());
+
             return List.of();
 
         }
@@ -1516,10 +1621,14 @@ public class CategoryFieldService {
                 result.size()
         );
 
-        return result.subList(
+        List<JobSearchResponseDTO> pageResult = result.subList(
                 start,
                 end
         );
+
+        log.debug("All-jobs search resolved :: totalFiltered={} pageResultCount={}", result.size(), pageResult.size());
+
+        return pageResult;
     }
 
     private List<String> getJobSkillNames(Long jobId) {
@@ -1590,6 +1699,8 @@ public class CategoryFieldService {
 
         dto.setEmploymentType(job.getEmploymentType());
 
+        dto.setWorkMode(job.getWorkMode());
+
         dto.setCreatedAt(job.getCreatedAt());
 
         dto.setSource("EDUTECJOB");
@@ -1602,6 +1713,8 @@ public class CategoryFieldService {
     @Transactional
     public String saveJob(SaveJobDTO dto) {
 
+        log.info("Saving job bookmark :: userId={} jobId={}", dto.getUserId(), dto.getJobId());
+
         boolean alreadySaved = savedJobRepository
                 .existsByUserIdAndJobId(
                         dto.getUserId(),
@@ -1609,6 +1722,8 @@ public class CategoryFieldService {
                 );
 
         if (alreadySaved) {
+
+            log.debug("Job bookmark already exists :: userId={} jobId={}", dto.getUserId(), dto.getJobId());
 
             return "Job Already Saved";
 
@@ -1634,11 +1749,15 @@ public class CategoryFieldService {
 
         savedJobRepository.save(job);
 
+        log.info("Job bookmark saved successfully :: userId={} jobId={}", dto.getUserId(), dto.getJobId());
+
         return "Job Saved Successfully";
     }
 
     public List<SavedJob> getSavedJobs(
             String userId) {
+
+        log.debug("Fetching saved jobs :: userId={}", userId);
 
         return savedJobRepository
                 .findByUserId(userId);
@@ -1737,6 +1856,8 @@ public class CategoryFieldService {
             String candidateUserId
     ) {
 
+        log.debug("Checking contact-unlocked :: recruiter={} candidate={}", recruiterUserId, candidateUserId);
+
         return contactUnlockRepository
                 .existsByUnlockedBy_UserIdAndTargetUser_UserId(
                         recruiterUserId,
@@ -1746,58 +1867,72 @@ public class CategoryFieldService {
     }
 
     public List<MachineExpertise> getMachineExpertise() {
+        log.debug("Fetching machine expertise list");
         return machineExpertiseRepository.findAll();
     }
 
     public List<QualityStandard> getQualityStandards() {
+        log.debug("Fetching quality standards list");
         return qualityStandardRepository.findAll();
     }
 
     public List<SafetyCertification> getSafetyCertifications() {
+        log.debug("Fetching safety certifications list");
         return safetyCertificationRepository.findAll();
     }
 
     public List<ProductionLineType> getProductionLineTypes() {
+        log.debug("Fetching production line types");
         return productionLineTypeRepository.findAll();
     }
 
-    public List<SalesDomainExpertise> getSalesDomainExpertise(){
+    public List<SalesDomainExpertise> getSalesDomainExpertise() {
+        log.debug("Fetching sales domain expertise");
         return salesDomainExpertiseRepository.findAll();
     }
 
     public List<MarketingTool> getMarketingTools() {
+        log.debug("Fetching marketing tools");
         return marketingToolRepository.findAll();
     }
 
     public List<PreferredSalesType> getPreferredSalesTypes() {
+        log.debug("Fetching preferred sales types");
         return preferredSalesTypeRepository.findAll();
     }
 
-    public List<FinanceDomainExpertise> getFinanceDomainExpertise(){
+    public List<FinanceDomainExpertise> getFinanceDomainExpertise() {
+        log.debug("Fetching finance domain expertise");
         return financeDomainExpertiseRepository.findAll();
     }
 
-    public List<FinanceCertifications> getFinanceCertifications(){
+    public List<FinanceCertifications> getFinanceCertifications() {
+        log.debug("Fetching finance certifications");
         return financeCertificationsRepository.findAll();
     }
 
-    public List<FinanceSoftware> getFinanceSoftware(){
+    public List<FinanceSoftware> getFinanceSoftware() {
+        log.debug("Fetching finance software list");
         return financeSoftwareRepository.findAll();
     }
 
-    public List<CompetitiveExams> getCompetitiveExams(){
+    public List<CompetitiveExams> getCompetitiveExams() {
+        log.debug("Fetching competitive exams");
         return competitiveExamRepository.findAll();
     }
 
-    public List<GovernmentJobCategory> getGovernmentJobCategories(){
+    public List<GovernmentJobCategory> getGovernmentJobCategories() {
+        log.debug("Fetching government job categories");
         return governmentJobCategoryRepository.findAll();
     }
 
-    public List<HospitalityDomain> getHospitalityDomain(){
+    public List<HospitalityDomain> getHospitalityDomain() {
+        log.debug("Fetching hospitality domains");
         return hospitalityDomainRepository.findAll();
     }
 
-    public List<HospitalityCertification> getHospitalityCertifications(){
+    public List<HospitalityCertification> getHospitalityCertifications() {
+        log.debug("Fetching hospitality certifications");
         return hospitalityCertificationRepository.findAll();
     }
 
@@ -1905,16 +2040,21 @@ public class CategoryFieldService {
 
             )
     );
-    public Map<String,Object> createMasterValue(
+
+    public Map<String, Object> createMasterValue(
             MasterValueRequest request
     ) {
+
+        log.info("Creating master value :: type={} value={}", request.getType(), request.getValue());
 
         MasterConfig config =
                 MASTER_CONFIGS.get(
                         request.getType()
                 );
 
-        if(config == null){
+        if (config == null) {
+
+            log.warn("Rejected master value creation :: unknown type={}", request.getType());
 
             throw new RuntimeException(
                     "Invalid master type"
@@ -1940,7 +2080,10 @@ public class CategoryFieldService {
                         request.getValue()
                 );
 
-        if(!existingIds.isEmpty()){
+        if (!existingIds.isEmpty()) {
+
+            log.debug("Master value already exists :: type={} value={} id={}",
+                    request.getType(), request.getValue(), existingIds.get(0));
 
             return Map.of(
                     "id",
@@ -1971,21 +2114,30 @@ public class CategoryFieldService {
                         request.getValue()
                 );
 
+        log.info("Master value created successfully :: type={} value={} id={}",
+                request.getType(), request.getValue(), id);
+
         return Map.of(
                 "id",
                 id
         );
 
     }
+
     @Transactional
     public String shortlistCandidate(
             String recruiterUserId,
             String candidateUserId) {
 
+        log.info("Shortlist requested :: recruiter={} candidate={}", recruiterUserId, candidateUserId);
+
         if (candidateShortlistRepository
                 .existsByRecruiterUserIdAndCandidateUserId(
                         recruiterUserId,
                         candidateUserId)) {
+
+            log.debug("Candidate already shortlisted :: recruiter={} candidate={}",
+                    recruiterUserId, candidateUserId);
 
             return "Candidate already shortlisted";
         }
@@ -1999,17 +2151,26 @@ public class CategoryFieldService {
 
         candidateShortlistRepository.save(shortlist);
 
+        log.info("Candidate shortlisted successfully :: recruiter={} candidate={}",
+                recruiterUserId, candidateUserId);
+
         return "Candidate shortlisted successfully";
     }
+
     public Long getShortlistedCount(
             String recruiterUserId) {
+
+        log.debug("Fetching shortlisted count :: recruiter={}", recruiterUserId);
 
         return candidateShortlistRepository
                 .countByRecruiterUserId(
                         recruiterUserId);
     }
+
     public List<ShortlistedCandidateDTO> getShortlistedCandidates(
             String recruiterUserId) {
+
+        log.debug("Fetching shortlisted candidates :: recruiter={}", recruiterUserId);
 
         List<CandidateShortlist> shortlist =
                 candidateShortlistRepository
@@ -2025,6 +2186,8 @@ public class CategoryFieldService {
                             .findByUserId(item.getCandidateUserId());
 
             if (candidate == null) {
+                log.warn("Shortlisted candidate not found, skipping :: recruiter={} candidate={}",
+                        recruiterUserId, item.getCandidateUserId());
                 continue;
             }
 
@@ -2052,7 +2215,6 @@ public class CategoryFieldService {
             }
 
 
-
             if (candidate.getJobSeekerProfile() != null) {
 
                 dto.setHeadline(
@@ -2069,12 +2231,17 @@ public class CategoryFieldService {
             result.add(dto);
         }
 
+        log.debug("Shortlisted candidates resolved :: recruiter={} count={}", recruiterUserId, result.size());
+
         return result;
     }
+
     @Transactional
     public String removeShortlist(
             String recruiterUserId,
             String candidateUserId) {
+
+        log.info("Removing shortlist entry :: recruiter={} candidate={}", recruiterUserId, candidateUserId);
 
         candidateShortlistRepository
                 .deleteByRecruiterUserIdAndCandidateUserId(
@@ -2082,8 +2249,11 @@ public class CategoryFieldService {
                         candidateUserId
                 );
 
+        log.info("Shortlist entry removed :: recruiter={} candidate={}", recruiterUserId, candidateUserId);
+
         return "Shortlist removed successfully";
     }
+
     private static final Map<String, String> DYNAMIC_ID_FIELD_TABLES = Map.ofEntries(
             Map.entry("licenseType", "license_types,license_type_name"),
             Map.entry("vehicleTypesDriven", "vehicle_types,vehicle_type_name"),
@@ -2186,8 +2356,6 @@ public class CategoryFieldService {
         }
         return names;
     }
-
-
 
 
 }
