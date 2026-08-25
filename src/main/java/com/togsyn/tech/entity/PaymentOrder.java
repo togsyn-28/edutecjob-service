@@ -1,6 +1,7 @@
 // entity/PaymentOrder.java
 package com.togsyn.tech.entity;
 
+import com.togsyn.tech.utility.Constants;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
@@ -42,9 +43,21 @@ public class PaymentOrder {
 
     @Column(nullable = false)
     @Builder.Default
-    private String status = "PENDING"; // PENDING, COMPLETED, FAILED
+    private String status = Constants.ORDER_STATUS_COMPLETED; // PENDING, COMPLETED, FAILED
 
     @Column(nullable = false)
     @CreationTimestamp
     private LocalDateTime createdAt;
+
+    @Column
+    private String refundId;
+
+    @Column(length = 500)
+    private String refundReason;
+
+    @Column
+    private LocalDateTime refundedAt;
+
+    @Column(length = 500)
+    private String failureReason;
 }

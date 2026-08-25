@@ -32,6 +32,8 @@ public class WalletService {
     @Autowired private UserDetailsRepository userDetailsRepository;
     @Autowired private PaymentOrderRepository paymentOrderRepository;
     @Autowired private CurrencyRepository currencyRepository;
+    @Autowired private PaymentOrderStatusService paymentOrderStatusService;
+
 
     @Value("${payment.razorpay.key-secret}")
     private String razorpayKeySecret;
@@ -76,7 +78,7 @@ public class WalletService {
                 .amount(amount)
                 .currency(currency)
                 .gateway(gateway)
-                .status("PENDING")
+                .status(Constants.ORDER_STATUS_PENDING)
                 .build();
         paymentOrderRepository.save(order);
         logger.info("Payment order recorded. userId:{} gatewayOrderId:{} amount:{} gateway:{}",
@@ -106,7 +108,7 @@ public class WalletService {
             throw new UnauthorizedAccessException("You do not have access to this payment order");
         }
 
-        if (!"PENDING".equals(order.getStatus())) {
+        if (!Constants.ORDER_STATUS_PENDING.equals(order.getStatus())) {
             logger.warn("Payment order already finalized. orderId:{} status:{}" ,
                     request.getRazorpayOrderId(), order.getStatus());
             throw new DuplicatePaymentException("This payment order has already been settled");
@@ -118,7 +120,7 @@ public class WalletService {
         if (!expectedSignature.equals(request.getRazorpaySignature())) {
             logger.error("Razorpay signature verification FAILED. orderId:{} paymentId:{}",
                     request.getRazorpayOrderId(), request.getRazorpayPaymentId());
-            order.setStatus("FAILED");
+            order.setStatus(Constants.ORDER_STATUS_FAILED);
             paymentOrderRepository.save(order);
             throw new PaymentVerificationException("Payment signature verification failed");
         }
@@ -127,19 +129,62 @@ public class WalletService {
         Wallet wallet = walletRepo.findByUserDetails_IdForUpdate(userId)
                 .orElseThrow(() -> new WalletNotFoundException("Wallet not found for user"));
 
-        wallet.setBalance(wallet.getBalance().add(order.getAmount()));
-        walletRepo.save(wallet);
-
-        order.setStatus(Constants.ORDER_STATUS_COMPLETED);
-        paymentOrderRepository.save(order);
-        createTransaction(
-                wallet.getWalletId(),
-                order.getAmount(),
-                "RECHARGE",
-                "SUCCESS",
-                order.getGatewayOrderId(),
-                request.getRazorpayPaymentId()
+        order.setStatus(Constants.ORDER_STATUS_PAYMENT_SUCCESS
         );
+        paymentOrderRepository.save(order);
+
+        try {
+            if (true){
+                throw new RuntimeException("Testing refund flow");
+            }
+
+            wallet.setBalance(
+                    wallet.getBalance().add(order.getAmount())
+            );
+
+            walletRepo.save(wallet);
+
+            createTransaction(
+                    wallet.getWalletId(),
+                    order.getAmount(),
+                    "RECHARGE",
+                    "SUCCESS",
+                    order.getGatewayOrderId(),
+                    request.getRazorpayPaymentId()
+            );
+
+            order.setStatus(
+                    Constants.ORDER_STATUS_COMPLETED
+            );
+
+            paymentOrderRepository.save(order);
+
+        } catch (Exception ex) {
+
+            logger.error(
+                    "Wallet credit failed. orderId:{}",
+                    order.getGatewayOrderId(),
+                    ex
+            );
+
+            paymentOrderStatusService.markCreditFailed(
+                    order.getId(),
+                    ex.getMessage()
+            );
+            logger.info(
+                    "About to call initiateRefund. orderId:{}",
+                    order.getId()
+
+            );
+            initiateRefund(order.getId(),
+                    request.getRazorpayPaymentId(),order.getAmount());
+            logger.info(
+                    "Returned from initiateRefund. orderId:{}",
+
+                    order.getId());
+
+            throw ex;
+        }
 
 
 
@@ -361,6 +406,71 @@ public class WalletService {
                 wallet.getCurrencyCode(),
                 currency.getSymbol()
         );
+    }
+    private void initiateRefund(
+            Long orderId,
+            String paymentId,
+            BigDecimal amount) {
+        logger.info("initiateRefund called. orderTd:{} paymentId:{}",orderId, paymentId, amount);
+
+        try {
+            logger.info(
+
+                    "Marking refund as REFUND_PENDING. orderId:{}",
+
+                    orderId
+            );
+
+
+            paymentOrderStatusService.markRefundPending(orderId);
+
+            String url = paymentServiceBaseUrl + "/razorpay/refund";
+
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("paymentId", paymentId);
+            payload.put("amount", amount.intValue());
+
+            RestTemplate restTemplate = new RestTemplate();
+
+            Map<?, ?> response =
+                    restTemplate.postForObject(
+                            url,
+                            payload,
+                            Map.class
+                    );
+            logger.info("Refund API response recieved. response:{}");
+
+            String refundId =
+                    response != null
+                            ? String.valueOf(response.get("refundId"))
+                            : null;
+            logger.info("Marking refund as REFUNDED. orderId:{} refundId:{}", orderId,refundId );
+
+            paymentOrderStatusService.markRefunded(
+                    orderId,
+                    refundId
+            );
+
+            logger.info(
+                    "Refund initiated successfully. paymentId:{} refundId:{}",
+                    paymentId,
+                    refundId
+            );
+
+        } catch (Exception refundEx) {
+            logger.error("Exception occurred inside initiateRefund. paymentId:{}", paymentId, refundEx);
+
+            paymentOrderStatusService.markRefundFailed(
+                    orderId,
+                    refundEx.getMessage()
+            );
+
+            logger.error(
+                    "Refund initiation failed. paymentId:{}",
+                    paymentId,
+                    refundEx
+            );
+        }
     }
 
 }
