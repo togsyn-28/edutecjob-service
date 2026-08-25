@@ -165,14 +165,7 @@ public class SignUpService {
         }
     }
 
-    /**
-     * Compensating action: deletes the Keycloak user that was just created
-     * if the local DB save afterwards fails, preventing a permanently
-     * orphaned account (email stuck forever, unable to re-signup).
-     * Deliberately swallows its own errors — we're already in an error
-     * path and must not mask the original failure. Logs loudly instead
-     * so ops can alert on it / clean up manually if the delete itself fails.
-     */
+
     private void compensateKeycloakUser(String keycloakUserId) {
         if (keycloakUserId == null) {
             return;

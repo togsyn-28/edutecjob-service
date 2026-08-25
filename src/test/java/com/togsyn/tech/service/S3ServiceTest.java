@@ -1,5 +1,6 @@
 package com.togsyn.tech.service;
 
+import com.togsyn.tech.exception.InvalidRequestException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +19,7 @@ import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequ
 import java.net.URL;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -55,13 +57,31 @@ class S3ServiceTest {
 
     @Test
     void uploadResume_ShouldHandleFileWithNoExtension() throws Exception {
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "resume_no_extension", "application/octet-stream", "dummy".getBytes());
 
-        String key = s3Service.uploadResume(file, "u2");
+        MockMultipartFile file =
+                new MockMultipartFile(
+                        "file",
+                        "resume",
+                        "application/pdf",
+                        "dummy".getBytes());
 
-        assertThat(key).startsWith("resumes/u2/");
-        assertThat(key).endsWith(".");
+        String key = s3Service.uploadResume(file, "u1");
+
+        ArgumentCaptor<PutObjectRequest> requestCaptor =
+                ArgumentCaptor.forClass(PutObjectRequest.class);
+
+        ArgumentCaptor<RequestBody> bodyCaptor =
+                ArgumentCaptor.forClass(RequestBody.class);
+
+        verify(s3Client)
+                .putObject(requestCaptor.capture(),
+                        bodyCaptor.capture());
+
+        assertThat(requestCaptor.getValue().bucket())
+                .isEqualTo("edutecjob-bucket");
+
+        assertThat(key)
+                .startsWith("resumes/u1/");
     }
 
     @Test

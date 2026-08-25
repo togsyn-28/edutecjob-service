@@ -4,6 +4,14 @@ pipelines:
   branches:
     main:
       - step:
+          name: Build and Test (Dev)
+          caches:
+            - gradle
+          script:
+            - chmod +x ./gradlew
+            - ./gradlew build
+    release:
+      - step:
           name: Build and Push to ECR
           services:
             - docker
