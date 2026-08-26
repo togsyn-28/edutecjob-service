@@ -416,6 +416,27 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
     }
+    @ExceptionHandler(PaymentVerificationException.class)
+    public ResponseEntity<ErrorResponse> handlePaymentVerification(
+            PaymentVerificationException ex,
+            HttpServletRequest request) {
+
+        ErrorResponse error = new ErrorResponse();
+
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("PAYMENT_PROCESSING_ERROR");
+
+        error.setMessage(
+                "We are unable to complete the payment request at the moment. If your payment was deducted, the amount will either be credited to your wallet or refunded automatically. No action is required from your side at this time."
+        );
+
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
+                .body(error);
+    }
 
 }
 
