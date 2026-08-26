@@ -43,8 +43,11 @@ public class SecurityConfig {
                                 "/api/auth/login",
                                 "/api/auth/roles",
                                 "/api/auth/forgot-password",
+                                "/actuator/health",
+                        "        /actuator/health/**",
                                 "/api/countries"
                         ).permitAll()
+
 
                         // Master-data lookups (dropdown options etc.) are read-only and
                         // safe to expose publicly. Writes are NOT public — see below.
