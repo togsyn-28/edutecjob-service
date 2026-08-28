@@ -23,6 +23,12 @@ spring:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER_URI}
 
+cors:
+  allowed-origins:
+    - http://13.205.247.100
+    - https://edutecjob.com
+    - https://www.edutecjob.com
+
 keycloak:
   base-url: ${KEYCLOAK_SERVER_URL}
   target-realm: ${KEYCLOAK_TARGET_REALM}
