@@ -9,8 +9,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import org.springframework.web.filter.CorsFilter;
 
 import java.util.List;
 
@@ -32,7 +32,14 @@ public class SecurityConfig {
         http
                 .csrf(csrf -> csrf.disable()) // OK: stateless JWT bearer auth, no session cookies used
 
-                .cors(cors -> {})
+                // Explicitly wired to our CorsConfigurationSource bean below.
+                // cors(cors -> {}) with no source configured leaves Spring
+                // Security unable to resolve any allowed origins, so it
+                // rejects every preflight with 403 "Invalid CORS request"
+                // regardless of what any separately-registered CorsFilter
+                // bean says — Security's own .cors() integration doesn't
+                // discover CorsFilter beans, only CorsConfigurationSource.
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
 
                 .authorizeHttpRequests(auth -> auth
 
@@ -95,12 +102,14 @@ public class SecurityConfig {
         return http.build();
     }
 
-    // Single source of truth for CORS: as a Filter bean, Spring Boot auto-registers this
-    // globally (not just for paths matched by the security filter chain), so a separate
-    // WebMvcConfigurer CORS mapping is unnecessary — don't add one back independently of
-    // this config, since two independently-maintained origin lists can drift out of sync.
+    // Single source of truth for CORS, wired directly into the security
+    // filter chain above via .cors(cors -> cors.configurationSource(...)).
+    // Don't also register a standalone CorsFilter bean for this — Spring
+    // Security's own CORS handling already covers every request that goes
+    // through this chain, and a second independently-maintained mechanism
+    // is exactly what caused this to silently stop working before.
     @Bean
-    public CorsFilter corsFilter() {
+    public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowCredentials(true);
         config.setAllowedOrigins(corsProperties.getAllowedOrigins());
@@ -109,6 +118,6 @@ public class SecurityConfig {
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
-        return new CorsFilter(source);
+        return source;
     }
 }
