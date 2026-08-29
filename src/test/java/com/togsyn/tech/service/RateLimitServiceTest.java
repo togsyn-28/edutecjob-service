@@ -21,8 +21,6 @@ class RateLimitServiceTest {
         rateLimitService = new RateLimitService();
     }
 
-    // ---------- tryConsume (email + IP combined) ----------
-
     @Test
     void tryConsume_ShouldAllow_WithinBothLimits() {
         assertThat(rateLimitService.tryConsume("user@example.com", "1.2.3.4")).isTrue();
@@ -61,7 +59,6 @@ class RateLimitServiceTest {
         assertThat(rateLimitService.tryConsume("USER@EXAMPLE.COM", "2.2.2.3")).isTrue();
         assertThat(rateLimitService.tryConsume("user@example.com", "2.2.2.4")).isFalse(); // 4th hit on same email
     }
-
     // ---------- tryConsumeRoleAssignment ----------
 
     @Test
@@ -88,25 +85,19 @@ class RateLimitServiceTest {
     void tryConsumeRoleAssignment_ShouldTreatNullUserId_AsUnknownKey() {
         assertThat(rateLimitService.tryConsumeRoleAssignment(null)).isTrue();
     }
-
     // ---------- cleanup ----------
 
     @SuppressWarnings("unchecked")
     @Test
     void cleanup_ShouldEvictStaleKeys_AndKeepFreshOnes() {
         // Populate a stale email key (last hit > 1 hour ago) directly via reflection
-        ConcurrentHashMap<String, Deque<Instant>> emailHits =
-                (ConcurrentHashMap<String, Deque<Instant>>) ReflectionTestUtils.getField(rateLimitService, "emailHits");
-
+        ConcurrentHashMap<String, Deque<Instant>> emailHits = (ConcurrentHashMap<String, Deque<Instant>>) ReflectionTestUtils.getField(rateLimitService, "emailHits");
         Deque<Instant> staleDeque = new ConcurrentLinkedDeque<>();
         staleDeque.add(Instant.now().minus(java.time.Duration.ofHours(2)));
         emailHits.put("stale@example.com", staleDeque);
-
         // Populate a fresh key via the public API
         rateLimitService.tryConsume("fresh@example.com", "3.3.3.3");
-
         rateLimitService.cleanup();
-
         assertThat(emailHits).doesNotContainKey("stale@example.com");
         assertThat(emailHits).containsKey("fresh@example.com");
     }

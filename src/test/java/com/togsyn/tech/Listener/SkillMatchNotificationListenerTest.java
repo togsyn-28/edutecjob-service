@@ -7,7 +7,6 @@ import com.togsyn.tech.repo.NotificationRepository;
 import com.togsyn.tech.repo.StudentProfileInterestRepository;
 import com.togsyn.tech.repo.TeacherProfileSkillRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,31 +20,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/**
- * NOTE ON ASSUMPTION: ProfileSkillsUpdatedEvent's constructor signature was
- * reverse-engineered from the javac error output (required: Object,String,String,List<Long>),
- * which strongly implies it extends ApplicationEvent (hence the leading Object source
- * parameter). Order used below: (source, userId, role, subSkillIds). If the actual
- * order of userId/role differs, only the SOURCE constant helper and the event-building
- * calls need adjusting — nothing else in this file depends on the order.
- */
 @ExtendWith(MockitoExtension.class)
 class SkillMatchNotificationListenerTest {
 
-    @Mock private UserDetailsRepository userDetailsRepository;
-    @Mock private TeacherProfileSkillRepository teacherProfileSkillRepository;
-    @Mock private StudentProfileInterestRepository studentProfileInterestRepository;
-    @Mock private NotificationRepository userNotificationRepository;
-
+    @Mock
+    private UserDetailsRepository userDetailsRepository;
+    @Mock
+    private TeacherProfileSkillRepository teacherProfileSkillRepository;
+    @Mock
+    private StudentProfileInterestRepository studentProfileInterestRepository;
+    @Mock
+    private NotificationRepository userNotificationRepository;
     private SkillMatchNotificationListener listener;
-
     private static final Object SOURCE = new Object();
 
     @BeforeEach
     void setUp() {
-        listener = new SkillMatchNotificationListener(
-                userDetailsRepository, teacherProfileSkillRepository,
-                studentProfileInterestRepository, userNotificationRepository);
+        listener = new SkillMatchNotificationListener(userDetailsRepository, teacherProfileSkillRepository, studentProfileInterestRepository, userNotificationRepository);
     }
 
     private UserDetails userWithId(Long id, String userId) {
@@ -59,36 +50,25 @@ class SkillMatchNotificationListenerTest {
         return new ProfileSkillsUpdatedEvent(SOURCE, userId, role, subSkillIds);
     }
 
-    // ---------- guard clauses ----------
-
     @Test
     void onProfileSkillsUpdated_ShouldDoNothing_WhenSubSkillIdsNull() {
         ProfileSkillsUpdatedEvent evt = event("u1", "TEACHER", null);
-
         listener.onProfileSkillsUpdated(evt);
-
-        verifyNoInteractions(userDetailsRepository, teacherProfileSkillRepository,
-                studentProfileInterestRepository, userNotificationRepository);
+        verifyNoInteractions(userDetailsRepository, teacherProfileSkillRepository, studentProfileInterestRepository, userNotificationRepository);
     }
 
     @Test
     void onProfileSkillsUpdated_ShouldDoNothing_WhenSubSkillIdsEmpty() {
         ProfileSkillsUpdatedEvent evt = event("u1", "TEACHER", List.of());
-
         listener.onProfileSkillsUpdated(evt);
-
-        verifyNoInteractions(userDetailsRepository, teacherProfileSkillRepository,
-                studentProfileInterestRepository, userNotificationRepository);
+        verifyNoInteractions(userDetailsRepository, teacherProfileSkillRepository, studentProfileInterestRepository, userNotificationRepository);
     }
 
     @Test
     void onProfileSkillsUpdated_ShouldReturn_WhenSavedUserNotFound() {
         ProfileSkillsUpdatedEvent evt = event("u1", "TEACHER", List.of(1L, 2L));
-
         when(userDetailsRepository.findByUserId("u1")).thenReturn(null);
-
         listener.onProfileSkillsUpdated(evt);
-
         verifyNoInteractions(teacherProfileSkillRepository, studentProfileInterestRepository, userNotificationRepository);
     }
 
@@ -96,26 +76,18 @@ class SkillMatchNotificationListenerTest {
     void onProfileSkillsUpdated_ShouldReturn_WhenRoleUnrecognized() {
         UserDetails savedUser = userWithId(1L, "u1");
         ProfileSkillsUpdatedEvent evt = event("u1", "RECRUITER", List.of(1L, 2L));
-
         when(userDetailsRepository.findByUserId("u1")).thenReturn(savedUser);
-
         listener.onProfileSkillsUpdated(evt);
-
         verifyNoInteractions(teacherProfileSkillRepository, studentProfileInterestRepository, userNotificationRepository);
     }
-
-    // ---------- role branching ----------
 
     @Test
     void onProfileSkillsUpdated_ShouldQueryStudentInterests_WhenRoleIsTeacher() {
         UserDetails savedUser = userWithId(1L, "teacher-1");
         ProfileSkillsUpdatedEvent evt = event("teacher-1", "TEACHER", List.of(5L));
-
         when(userDetailsRepository.findByUserId("teacher-1")).thenReturn(savedUser);
         when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of());
-
         listener.onProfileSkillsUpdated(evt);
-
         verify(studentProfileInterestRepository).findDistinctUsersBySubSkillIdIn(List.of(5L));
         verifyNoInteractions(teacherProfileSkillRepository);
     }
@@ -124,12 +96,9 @@ class SkillMatchNotificationListenerTest {
     void onProfileSkillsUpdated_ShouldQueryTeacherSkills_WhenRoleIsStudent() {
         UserDetails savedUser = userWithId(1L, "student-1");
         ProfileSkillsUpdatedEvent evt = event("student-1", "STUDENT", List.of(5L));
-
         when(userDetailsRepository.findByUserId("student-1")).thenReturn(savedUser);
         when(teacherProfileSkillRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of());
-
         listener.onProfileSkillsUpdated(evt);
-
         verify(teacherProfileSkillRepository).findDistinctUsersBySubSkillIdIn(List.of(5L));
         verifyNoInteractions(studentProfileInterestRepository);
     }
@@ -138,28 +107,19 @@ class SkillMatchNotificationListenerTest {
     void onProfileSkillsUpdated_ShouldBeCaseInsensitive_ForRole() {
         UserDetails savedUser = userWithId(1L, "teacher-1");
         ProfileSkillsUpdatedEvent evt = event("teacher-1", "teacher", List.of(5L));
-
         when(userDetailsRepository.findByUserId("teacher-1")).thenReturn(savedUser);
         when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of());
-
         listener.onProfileSkillsUpdated(evt);
-
         verify(studentProfileInterestRepository).findDistinctUsersBySubSkillIdIn(List.of(5L));
     }
-
-    // ---------- self-skip / dedup / notification creation ----------
 
     @Test
     void onProfileSkillsUpdated_ShouldSkip_WhenMatchingUserIsSelf() {
         UserDetails savedUser = userWithId(1L, "teacher-1");
         ProfileSkillsUpdatedEvent evt = event("teacher-1", "TEACHER", List.of(5L));
-
         when(userDetailsRepository.findByUserId("teacher-1")).thenReturn(savedUser);
-        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L)))
-                .thenReturn(List.of(savedUser)); // matches self
-
+        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of(savedUser)); // matches self
         listener.onProfileSkillsUpdated(evt);
-
         verifyNoInteractions(userNotificationRepository);
     }
 
@@ -168,15 +128,10 @@ class SkillMatchNotificationListenerTest {
         UserDetails savedUser = userWithId(1L, "teacher-1");
         UserDetails otherUser = userWithId(2L, "student-1");
         ProfileSkillsUpdatedEvent evt = event("teacher-1", "TEACHER", List.of(5L));
-
         when(userDetailsRepository.findByUserId("teacher-1")).thenReturn(savedUser);
-        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L)))
-                .thenReturn(List.of(otherUser));
-        when(userNotificationRepository.existsByReceiverAndTargetUserAndFlag(otherUser, savedUser, "N"))
-                .thenReturn(true);
-
+        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of(otherUser));
+        when(userNotificationRepository.existsByReceiverAndTargetUserAndFlag(otherUser, savedUser, "N")).thenReturn(true);
         listener.onProfileSkillsUpdated(evt);
-
         verify(userNotificationRepository, never()).save(any());
     }
 
@@ -185,18 +140,12 @@ class SkillMatchNotificationListenerTest {
         UserDetails savedUser = userWithId(1L, "teacher-1");
         UserDetails otherUser = userWithId(2L, "student-1");
         ProfileSkillsUpdatedEvent evt = event("teacher-1", "TEACHER", List.of(5L));
-
         when(userDetailsRepository.findByUserId("teacher-1")).thenReturn(savedUser);
-        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L)))
-                .thenReturn(List.of(otherUser));
-        when(userNotificationRepository.existsByReceiverAndTargetUserAndFlag(otherUser, savedUser, "N"))
-                .thenReturn(false);
-
+        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of(otherUser));
+        when(userNotificationRepository.existsByReceiverAndTargetUserAndFlag(otherUser, savedUser, "N")).thenReturn(false);
         listener.onProfileSkillsUpdated(evt);
-
         ArgumentCaptor<UserNotification> captor = ArgumentCaptor.forClass(UserNotification.class);
         verify(userNotificationRepository).save(captor.capture());
-
         UserNotification saved = captor.getValue();
         assertThat(saved.getReceiver()).isEqualTo(otherUser);
         assertThat(saved.getTargetUser()).isEqualTo(savedUser);
@@ -209,15 +158,11 @@ class SkillMatchNotificationListenerTest {
         UserDetails matchA = userWithId(2L, "student-a");
         UserDetails matchB = userWithId(3L, "student-b");
         ProfileSkillsUpdatedEvent evt = event("teacher-1", "TEACHER", List.of(5L));
-
         when(userDetailsRepository.findByUserId("teacher-1")).thenReturn(savedUser);
-        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L)))
-                .thenReturn(List.of(savedUser, matchA, matchB)); // savedUser included to verify self-skip
+        when(studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(List.of(5L))).thenReturn(List.of(savedUser, matchA, matchB)); // savedUser included to verify self-skip
         when(userNotificationRepository.existsByReceiverAndTargetUserAndFlag(matchA, savedUser, "N")).thenReturn(false);
         when(userNotificationRepository.existsByReceiverAndTargetUserAndFlag(matchB, savedUser, "N")).thenReturn(true);
-
         listener.onProfileSkillsUpdated(evt);
-
         verify(userNotificationRepository, times(1)).save(any(UserNotification.class));
     }
 }

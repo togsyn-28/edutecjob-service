@@ -9,7 +9,7 @@ import java.util.List;
 public class ProfileSkillsUpdatedEvent extends ApplicationEvent {
 
     private final String userId;
-    private final String role; // "TEACHER" or "STUDENT"
+    private final String role;
     private final List<Long> subSkillIds;
 
     public ProfileSkillsUpdatedEvent(Object source, String userId, String role, List<Long> subSkillIds) {
@@ -18,4 +18,5 @@ public class ProfileSkillsUpdatedEvent extends ApplicationEvent {
         this.role = role;
         this.subSkillIds = subSkillIds;
     }
+
 }

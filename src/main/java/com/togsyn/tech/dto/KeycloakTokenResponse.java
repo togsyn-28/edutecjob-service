@@ -10,7 +10,6 @@ public class KeycloakTokenResponse {
 
     @JsonProperty("access_token")
     private String accessToken;
-
     @JsonProperty("expires_in")
     private long expiresIn; // seconds
 

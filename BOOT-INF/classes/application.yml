@@ -1,0 +1,26 @@
+spring:
+  profiles:
+    active: local
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} %-5level [%X{traceId}] %logger{36} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+
+  health:
+    readinessstate:
+      enabled: true
+
+    livenessstate:
+      enabled: true

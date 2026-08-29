@@ -13,9 +13,8 @@ public class ProductionLineType {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "production_line_type_name")
     private String productionLineTypeName;
-
     private Boolean active;
+
 }

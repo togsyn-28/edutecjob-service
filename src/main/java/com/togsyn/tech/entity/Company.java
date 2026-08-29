@@ -5,19 +5,16 @@ import lombok.Getter;
 import lombok.Setter;
 
 @Entity
-@Table(name="companies")
+@Table(name = "companies")
 @Getter
 @Setter
 public class Company {
+
     @Id
-
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-
     private Long id;
-
     @Column(name = "company_name")
-
     private String companyName;
-
     private Boolean active;
+
 }

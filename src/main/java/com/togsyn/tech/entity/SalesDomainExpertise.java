@@ -9,12 +9,12 @@ import lombok.Setter;
 @Setter
 @Table(name = "sales_domain_expertise")
 public class SalesDomainExpertise {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "sales_domain_name")
     private String salesDomainName;
-
     private Boolean active;
+
 }

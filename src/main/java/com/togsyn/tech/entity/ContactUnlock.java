@@ -16,19 +16,14 @@ public class ContactUnlock {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @ManyToOne
     @JoinColumn(name = "unlocked_by")
     private UserDetails unlockedBy;
-
     @ManyToOne
     @JoinColumn(name = "target_user")
     private UserDetails targetUser;
-
     private String targetType;
-
     private BigDecimal amountPaid;
-
     private LocalDateTime unlockedAt;
 
 }

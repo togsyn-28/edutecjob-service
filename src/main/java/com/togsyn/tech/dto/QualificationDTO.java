@@ -6,7 +6,6 @@ import lombok.Data;
 public class QualificationDTO {
 
     private Integer id;
-
     private String name;
 
 }

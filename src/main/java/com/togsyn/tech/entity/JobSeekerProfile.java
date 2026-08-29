@@ -18,47 +18,30 @@ public class JobSeekerProfile {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @OneToOne
     @JoinColumn(name = "user_details_id")
     @JsonIgnore
     private UserDetails userDetails;
-
     @ManyToOne
     @JoinColumn(name = "qualification_id")
     private Qualification qualification;
-
     @Column(name = "skill_id")
     private Long skillId;
-
     @OneToMany(mappedBy = "jobSeekerProfile", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<JobSeekerSkill> jobSeekerSkill = new ArrayList<>();
-
     private String headLine;
-
     private String currentLocation;
-
     @Column(length = 2000)
     private String aboutMe;
-
     private String resumeS3Key;
-
     private Integer profileViews = 0;
-
     private Boolean active = true;
-
     private Integer yearsOfExperience;
-
     private String resumeUrl;
-
     private LocalDateTime resumeUpdatedAt;
-
     private String specialization;
-
     private Integer yearOfPassing;
-
     private String collegeNameOrSchool;
-
     private LocalDateTime profileUpdatedAt;
 
 }

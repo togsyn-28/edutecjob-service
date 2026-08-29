@@ -14,12 +14,10 @@ public class UserSkill {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @OneToOne
     @JoinColumn(name = "user_id", nullable = false)
     @JsonBackReference
     private UserDetails userDetails;
-
     @ManyToOne
     @JoinColumn(name = "skill_id", nullable = false)
     private Skill skill;

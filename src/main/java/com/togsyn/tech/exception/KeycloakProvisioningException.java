@@ -1,6 +1,7 @@
 package com.togsyn.tech.exception;
 
 public class KeycloakProvisioningException extends RuntimeException {
+
     public KeycloakProvisioningException(String message, Throwable cause) {
         super(message, cause);
     }

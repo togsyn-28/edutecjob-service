@@ -12,9 +12,7 @@ public interface NotificationRepository extends JpaRepository<UserNotification, 
 
     List<UserNotification> findByReceiver_UserIdAndFlag(String receiverId, String flag);
 
-    // repo/UserNotificationRepository.java — add for contact-unlock fix
     boolean existsByReceiverAndFlagAndMessageContaining(UserDetails receiver, String flag, String messageFragment);
+
     boolean existsByReceiverAndTargetUserAndFlag(UserDetails receiver, UserDetails targetUser, String flag);
-
-
 }

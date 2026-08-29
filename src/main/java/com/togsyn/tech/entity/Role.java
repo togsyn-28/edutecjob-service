@@ -12,6 +12,7 @@ import lombok.Setter;
 @Getter
 @Setter
 public class Role {
+
     @Id
     @Column(name = "role_id")
     private Long roleId;
@@ -19,4 +20,5 @@ public class Role {
     private String roleName;
     @Column(name = "role_code")
     private String roleCode;
+
 }

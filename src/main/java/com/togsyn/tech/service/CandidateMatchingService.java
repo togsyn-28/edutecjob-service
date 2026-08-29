@@ -1,0 +1,176 @@
+package com.togsyn.tech.service;
+
+import com.togsyn.tech.entity.Job;
+import com.togsyn.tech.entity.JobSeekerDynamicData;
+import com.togsyn.tech.entity.JobSeekerProfile;
+import com.togsyn.tech.entity.SubSkill;
+import com.togsyn.tech.exception.UnauthorizedAccessException;
+import com.togsyn.tech.repo.ContactUnlockRepository;
+import com.togsyn.tech.repo.JobApplicationRepository;
+import com.togsyn.tech.repo.JobRepository;
+import com.togsyn.tech.repo.JobSeekerDynamicDataRepository;
+import com.togsyn.tech.repo.JobSeekerProfileRepository;
+import com.togsyn.tech.repo.SubSkillRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CandidateMatchingService {
+
+    private final JobSeekerProfileRepository jobSeekerProfileRepository;
+    private final ContactUnlockRepository contactUnlockRepository;
+    private final S3Service s3Service;
+    private final JobSeekerDynamicDataRepository jobSeekerDynamicDataRepository;
+    private final SubSkillRepository subSkillRepository;
+    private final JobRepository jobRepository;
+    private final JobApplicationRepository jobApplicationRepository;
+    private final DynamicFieldResolverService dynamicFieldResolverService;
+
+    public Map<String, Object> getCandidateProfile(Long profileId, String recruiterUserId) {
+        log.info("Recruiter viewing candidate profile :: recruiter={} profileId={}", recruiterUserId, profileId);
+        JobSeekerProfile profile = jobSeekerProfileRepository.findById(profileId).orElseThrow();
+        String candidateUserId = profile.getUserDetails().getUserId();
+        boolean contactUnlocked = contactUnlockRepository.existsByUnlockedBy_UserIdAndTargetUser_UserId(recruiterUserId, candidateUserId);
+        Map<String, Object> response = new HashMap<>();
+        response.put("id", profile.getId());
+        response.put("userId", profile.getUserDetails().getUserId());
+        response.put("firstName", profile.getUserDetails().getFirstName());
+        response.put("lastName", profile.getUserDetails().getLastName());
+        response.put("headLine", profile.getHeadLine());
+        response.put("qualification", profile.getQualification());
+        response.put("specialization", profile.getSpecialization());
+        response.put("yearsOfExperience", profile.getYearsOfExperience());
+        response.put("yearOfPassing", profile.getYearOfPassing());
+        response.put("currentLocation", profile.getCurrentLocation());
+        response.put("aboutMe", profile.getAboutMe());
+        response.put("resumeUnlocked", contactUnlocked);
+        response.put("contactUnlocked", contactUnlocked);
+        response.put("phone", contactUnlocked ? profile.getUserDetails().getPhone() : "**********");
+        response.put("email", contactUnlocked ? profile.getUserDetails().getEmail() : "**************");
+        response.put("resumeUrl", contactUnlocked && profile.getResumeS3Key() != null ? s3Service.generatePresignedUrl(profile.getResumeS3Key()) : null);
+        List<JobSeekerDynamicData> dynamicData = jobSeekerDynamicDataRepository.findByUserId(profile.getUserDetails().getUserId());
+        Map<String, Object> dynamicFields = new HashMap<>();
+        for (JobSeekerDynamicData data : dynamicData) {
+            dynamicFields.put(data.getFieldKey(), data.getFieldValue());
+        }
+        response.put("dynamicData", dynamicFieldResolverService.resolveDynamicFieldsForDisplay(dynamicFields.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, e -> String.valueOf(e.getValue())))));
+        log.debug("Candidate profile resolved :: recruiter={} profileId={} contactUnlocked={}", recruiterUserId, profileId, contactUnlocked);
+        return response;
+    }
+
+    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, int page, int size) {
+        log.info("Matching candidates search :: caller={} jobId={} page={} size={}", userId, jobId, page, size);
+        final Integer filterMinExperience;
+        final Integer filterMaxExperience;
+        if (experienceRange != null && !experienceRange.isBlank()) {
+            String[] range = experienceRange.split("-");
+            filterMinExperience = Integer.parseInt(range[0]);
+            filterMaxExperience = Integer.parseInt(range[1]);
+        } else {
+            filterMinExperience = null;
+            filterMaxExperience = null;
+        }
+        Job targetJob;
+        if (jobId != null) {
+            targetJob = jobRepository.findById(jobId).filter(j -> j.getCreatedByUserId().equals(userId)).orElseThrow(() -> {
+                log.warn("Blocked IDOR attempt on matching-candidates :: caller={} jobId={}", userId, jobId);
+                return new UnauthorizedAccessException("Job not found or not owned by caller");
+            });
+        } else {
+            targetJob = jobRepository.findTopByCreatedByUserIdOrderByCreatedAtDesc(userId);
+        }
+        if (targetJob == null) {
+            log.debug("No target job resolved for matching-candidates :: caller={}", userId);
+            return List.of();
+        }
+        Long categoryId = targetJob.getCategoryId();
+        boolean filtersApplied = (skills != null && !skills.isEmpty()) || (locations != null && !locations.isEmpty()) || (experienceRange != null && !experienceRange.isBlank()) || (profileUpdated != null && !profileUpdated.isBlank()) || noticePeriodId != null;
+        List<JobSeekerProfile> candidates;
+        if (!filtersApplied) {
+            candidates = jobSeekerProfileRepository.findBySkillIdAndActiveTrue(categoryId);
+        } else {
+            candidates = jobSeekerProfileRepository.findByActiveTrue();
+        }
+        List<Map<String, Object>> result = candidates.stream().filter(profile -> !Boolean.TRUE.equals(profile.getUserDetails().getDeleted())).map(profile -> {
+            Map<String, Object> candidate = new HashMap<>();
+            candidate.put("id", profile.getId());
+            candidate.put("firstName", profile.getUserDetails().getFirstName());
+            candidate.put("lastName", profile.getUserDetails().getLastName());
+            candidate.put("headLine", profile.getHeadLine());
+            List<JobSeekerDynamicData> dynamicData = jobSeekerDynamicDataRepository.findByUserId(profile.getUserDetails().getUserId());
+            log.debug("Dynamic data count :: userId={} count={}", profile.getUserDetails().getUserId(), dynamicData.size());
+            List<String> skillNames = new ArrayList<>();
+            Long candidateNoticePeriodId = null;
+            for (JobSeekerDynamicData data : dynamicData) {
+                if ("noticePeriod".equalsIgnoreCase(data.getFieldKey())) {
+                    candidateNoticePeriodId = Long.parseLong(data.getFieldValue());
+                }
+                if ("skills".equalsIgnoreCase(data.getFieldKey())) {
+                    String value = data.getFieldValue();
+                    if (value != null && !value.isBlank()) {
+                        String[] ids = value.replace("[", "").replace("]", "").split(",");
+                        for (String id : ids) {
+                            Long subSkillId = Long.parseLong(id.trim());
+                            SubSkill subSkill = subSkillRepository.findById(subSkillId).orElse(null);
+                            if (subSkill != null) {
+                                skillNames.add(subSkill.getName());
+                            }
+                        }
+                    }
+                }
+            }
+            candidate.put("currentLocation", profile.getCurrentLocation());
+            candidate.put("specialization", profile.getSpecialization());
+            candidate.put("qualification", profile.getQualification() != null ? profile.getQualification().getName() : "");
+            candidate.put("yearOfPassing", profile.getYearOfPassing());
+            candidate.put("yearsOfExperience", profile.getYearsOfExperience());
+            candidate.put("profileUpdatedAt", profile.getProfileUpdatedAt());
+            candidate.put("noticePeriodId", candidateNoticePeriodId);
+            candidate.put("skills", skillNames);
+            boolean applied = jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(profile.getUserDetails().getUserId(), userId);
+            candidate.put("applied", applied);
+            return candidate;
+        }).filter(candidate -> skills == null || skills.isEmpty() || ((List<String>) candidate.get("skills")).stream().anyMatch(s -> skills.stream().anyMatch(requested -> requested != null && !requested.isBlank() && s.toLowerCase().contains(requested.toLowerCase())))).filter(candidate -> locations == null || locations.isEmpty() || locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && String.valueOf(candidate.get("currentLocation")).toLowerCase().contains(requested.toLowerCase()))).filter(candidate -> {
+            Integer yearsOfExperience = (Integer) candidate.get("yearsOfExperience");
+            if (filterMinExperience != null) {
+                if (yearsOfExperience == null || yearsOfExperience < filterMinExperience) {
+                    return false;
+                }
+            }
+            if (filterMaxExperience != null) {
+                if (yearsOfExperience == null || yearsOfExperience > filterMaxExperience) {
+                    return false;
+                }
+            }
+            return true;
+        }).filter(candidate -> {
+            if (profileUpdated == null || profileUpdated.isBlank()) {
+                return true;
+            }
+            LocalDateTime updatedAt = (LocalDateTime) candidate.get("profileUpdatedAt");
+            if (updatedAt == null) {
+                return false;
+            }
+            LocalDateTime now = LocalDateTime.now();
+            return switch (profileUpdated) {
+                case "TODAY" -> updatedAt.toLocalDate().equals(now.toLocalDate());
+                case "LAST_7_DAYS" -> updatedAt.isAfter(now.minusDays(7));
+                case "LAST_30_DAYS" -> updatedAt.isAfter(now.minusDays(30));
+                case "LAST_90_DAYS" -> updatedAt.isAfter(now.minusDays(90));
+                default -> true;
+            };
+        }).filter(candidate -> noticePeriodId == null || noticePeriodId.equals(candidate.get("noticePeriodId"))).toList();
+        log.debug("Matching candidates resolved :: caller={} resultCount={}", userId, result.size());
+        return result;
+    }
+}

@@ -1,10 +1,12 @@
 package com.togsyn.tech.dto;
 
 import lombok.Data;
+
 import java.util.List;
 
 @Data
 public class NotificationDTO {
+
     private Long notificationId;
     private String targetUserId;
     private String fullName;

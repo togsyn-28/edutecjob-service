@@ -13,4 +13,21 @@ public class Constants {
     public static final String ORDER_STATUS_REFUNDED = "REFUNDED";
     public static final String ORDER_STATUS_REFUND_FAILED = "REFUND_FAILED";
 
+    public static final String ROLE_TEACHER = "TEACHER";
+    public static final String ROLE_STUDENT = "STUDENT";
+    public static final String ROLE_JOB_SEEKER = "JOB_SEEKER";
+    public static final String ROLE_RECRUITER = "RECRUITER";
+    public static final String ROLE_CODE_TEACHER = "role_teacher";
+    public static final String ROLE_CODE_STUDENT = "role_student";
+
+    public static final String NOTIFICATION_FLAG_UNREAD = "N";
+    public static final String NOTIFICATION_FLAG_READ = "Y";
+
+    public static final String PROFILE_PHOTO_S3_PREFIX = "/profile-photos";
+
+    public static final String CONTACT_UNLOCK_TARGET_TYPE = "CONTACT";
+    public static final String TXN_STATUS_SUCCESS = "SUCCESS";
+
+    public static final int MAX_PAGE_SIZE = 100;
+
 }

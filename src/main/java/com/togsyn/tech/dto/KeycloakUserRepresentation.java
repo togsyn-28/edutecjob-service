@@ -6,6 +6,7 @@ import lombok.Data;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @Data
 public class KeycloakUserRepresentation {
+
     private String id;
     private String username;
 

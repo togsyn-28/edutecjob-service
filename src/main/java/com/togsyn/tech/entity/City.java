@@ -15,10 +15,8 @@ public class City {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "city_name", nullable = false)
     private String cityName;
-
     @ManyToOne
     @JoinColumn(name = "state_id", nullable = false)
     @JsonBackReference

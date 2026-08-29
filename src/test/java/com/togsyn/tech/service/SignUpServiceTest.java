@@ -14,7 +14,6 @@ import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
 import com.togsyn.tech.repo.WalletRepository;
 import com.togsyn.tech.utility.KeycloakUtility;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,29 +48,21 @@ class SignUpServiceTest {
 
     @Mock
     private UserDetailsRepository userDetailsRepository;
-
     @Mock
     private RoleRepository roleRepository;
-
     @Mock
     private KeycloakUtility keycloakUtility;
-
     @Mock
     private CountryRepository countryRepository;
-
     @Mock
     private WalletRepository walletRepository;
-
     @Mock
     private RestTemplate restTemplate;
-
     @InjectMocks
     private SignUpService signUpService;
-
     private SignupRequestDTO request;
     private Country country;
     private Role role;
-
     private static final String KEYCLOAK_BASE_URL = "http://keycloak-host";
     private static final String REALM = "edutecjob-realm";
     private static final String KEYCLOAK_USER_ID = "abc-123-xyz";
@@ -80,7 +71,6 @@ class SignUpServiceTest {
     void setUp() {
         ReflectionTestUtils.setField(signUpService, "keycloakBaseUrl", KEYCLOAK_BASE_URL);
         ReflectionTestUtils.setField(signUpService, "targetRealm", REALM);
-
         request = new SignupRequestDTO();
         request.setFirstName("Jane");
         request.setLastName("Doe");
@@ -89,15 +79,12 @@ class SignUpServiceTest {
         request.setPassword("Str0ngP@ss");
         request.setMobileCountryId(1L);
         request.setRole(List.of("STUDENT"));
-
         country = new Country();
         country.setId(1L);
         country.setCurrencyCode("INR");
-
         role = new Role();
         role.setRoleCode("STUDENT");
     }
-
     // ---------- helpers ----------
 
     private ResponseEntity<String> keycloakCreatedResponse(String locationHeader) {
@@ -113,38 +100,28 @@ class SignUpServiceTest {
         when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
         when(roleRepository.findByRoleCode("STUDENT")).thenReturn(Optional.of(role));
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.postForEntity(anyString(), any(), eq(String.class)))
-                .thenReturn(keycloakCreatedResponse(
-                        KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID));
+        when(restTemplate.postForEntity(anyString(), any(), eq(String.class))).thenReturn(keycloakCreatedResponse(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID));
     }
-
     // ---------- happy path ----------
 
     @Test
     void signup_ShouldRegisterUserAndCreateWallet_WhenRequestIsValid() {
         mockHappyPathUpToKeycloak();
-        when(userDetailsRepository.save(any(UserDetails.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
         signUpService.signup(request);
-
         ArgumentCaptor<UserDetails> userCaptor = ArgumentCaptor.forClass(UserDetails.class);
         verify(userDetailsRepository).save(userCaptor.capture());
         UserDetails saved = userCaptor.getValue();
-
         assertThat(saved.getUserId()).isEqualTo(KEYCLOAK_USER_ID);
         assertThat(saved.getEmail()).isEqualTo("jane.doe@example.com"); // trimmed + lowercased
         assertThat(saved.getUserRoles()).hasSize(1);
         assertThat(saved.getUserRoles().get(0).getRole().getRoleCode()).isEqualTo("STUDENT");
-
         ArgumentCaptor<Wallet> walletCaptor = ArgumentCaptor.forClass(Wallet.class);
         verify(walletRepository).save(walletCaptor.capture());
         Wallet wallet = walletCaptor.getValue();
-
         assertThat(wallet.getBalance()).isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(wallet.getCurrencyCode()).isEqualTo("INR");
         assertThat(wallet.getUserDetails()).isEqualTo(saved);
-
         verify(keycloakUtility, times(1)).getAdminToken();
         verify(restTemplate, never()).exchange(anyString(), eq(HttpMethod.DELETE), any(), eq(Void.class));
     }
@@ -153,53 +130,35 @@ class SignUpServiceTest {
     void signup_ShouldDeduplicateRoles_WhenDuplicateRoleCodesProvided() {
         request.setRole(List.of("STUDENT", "STUDENT"));
         mockHappyPathUpToKeycloak();
-        when(userDetailsRepository.save(any(UserDetails.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
         signUpService.signup(request);
-
         verify(roleRepository, times(1)).findByRoleCode("STUDENT");
     }
 
     @Test
     void signup_ShouldSendCorrectPayload_ToKeycloak() {
         mockHappyPathUpToKeycloak();
-        when(userDetailsRepository.save(any(UserDetails.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
         signUpService.signup(request);
-
         ArgumentCaptor<HttpEntity<Map<String, Object>>> entityCaptor = ArgumentCaptor.forClass(HttpEntity.class);
-        verify(restTemplate).postForEntity(
-                eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users"),
-                entityCaptor.capture(),
-                eq(String.class));
-
+        verify(restTemplate).postForEntity(eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users"), entityCaptor.capture(), eq(String.class));
         Map<String, Object> payload = entityCaptor.getValue().getBody();
         assertThat(payload.get("username")).isEqualTo("jane.doe@example.com");
         assertThat(payload.get("email")).isEqualTo("jane.doe@example.com");
         assertThat(payload.get("enabled")).isEqualTo(true);
-
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> credentials = (List<Map<String, Object>>) payload.get("credentials");
+        @SuppressWarnings("unchecked") List<Map<String, Object>> credentials = (List<Map<String, Object>>) payload.get("credentials");
         assertThat(credentials).hasSize(1);
         assertThat(credentials.get(0).get("type")).isEqualTo("password");
         assertThat(credentials.get(0).get("value")).isEqualTo("Str0ngP@ss");
         assertThat(credentials.get(0).get("temporary")).isEqualTo(false);
-
-        assertThat(entityCaptor.getValue().getHeaders().getFirst(HttpHeaders.AUTHORIZATION))
-                .isEqualTo("Bearer admin-token");
+        assertThat(entityCaptor.getValue().getHeaders().getFirst(HttpHeaders.AUTHORIZATION)).isEqualTo("Bearer admin-token");
     }
-
     // ---------- pre-Keycloak validation failures (no external call, no compensation) ----------
 
     @Test
     void signup_ShouldThrowUserAlreadyExistsException_WhenEmailIsTaken() {
-        when(userDetailsRepository.findByEmail("jane.doe@example.com"))
-                .thenReturn(new UserDetails());
-
+        when(userDetailsRepository.findByEmail("jane.doe@example.com")).thenReturn(new UserDetails());
         assertThrows(UserAlreadyExistsException.class, () -> signUpService.signup(request));
-
         verify(countryRepository, never()).findById(anyLong());
         verify(keycloakUtility, never()).getAdminToken();
         verify(userDetailsRepository, never()).save(any());
@@ -209,9 +168,7 @@ class SignUpServiceTest {
     void signup_ShouldThrowCountryNotFoundException_WhenCountryInvalid() {
         when(userDetailsRepository.findByEmail(anyString())).thenReturn(null);
         when(countryRepository.findById(1L)).thenReturn(Optional.empty());
-
         assertThrows(CountryNotFoundException.class, () -> signUpService.signup(request));
-
         verify(roleRepository, never()).findByRoleCode(anyString());
         verify(keycloakUtility, never()).getAdminToken();
     }
@@ -221,15 +178,12 @@ class SignUpServiceTest {
         when(userDetailsRepository.findByEmail(anyString())).thenReturn(null);
         when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
         when(roleRepository.findByRoleCode("STUDENT")).thenReturn(Optional.empty());
-
         assertThrows(RoleNotFoundException.class, () -> signUpService.signup(request));
-
         // Role resolution happens before the Keycloak call in the current implementation.
         verify(keycloakUtility, never()).getAdminToken();
         verify(restTemplate, never()).postForEntity(anyString(), any(), eq(String.class));
         verify(userDetailsRepository, never()).save(any());
     }
-
     // ---------- Keycloak call failures ----------
 
     @Test
@@ -238,11 +192,8 @@ class SignUpServiceTest {
         when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
         when(roleRepository.findByRoleCode("STUDENT")).thenReturn(Optional.of(role));
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.postForEntity(anyString(), any(), eq(String.class)))
-                .thenThrow(new RestClientException("Keycloak down"));
-
+        when(restTemplate.postForEntity(anyString(), any(), eq(String.class))).thenThrow(new RestClientException("Keycloak down"));
         assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
-
         verify(userDetailsRepository, never()).save(any());
         verify(walletRepository, never()).save(any());
     }
@@ -253,57 +204,35 @@ class SignUpServiceTest {
         when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
         when(roleRepository.findByRoleCode("STUDENT")).thenReturn(Optional.of(role));
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.postForEntity(anyString(), any(), eq(String.class)))
-                .thenReturn(keycloakCreatedResponse(null));
-
+        when(restTemplate.postForEntity(anyString(), any(), eq(String.class))).thenReturn(keycloakCreatedResponse(null));
         assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
-
         verify(userDetailsRepository, never()).save(any());
     }
-
     // ---------- post-Keycloak persistence failures -> compensation ----------
 
     @Test
     void signup_ShouldCompensateKeycloakUser_AndThrowUserAlreadyExists_OnDataIntegrityViolation() {
         mockHappyPathUpToKeycloak();
-        when(userDetailsRepository.save(any(UserDetails.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate email"));
-
+        when(userDetailsRepository.save(any(UserDetails.class))).thenThrow(new DataIntegrityViolationException("duplicate email"));
         assertThrows(UserAlreadyExistsException.class, () -> signUpService.signup(request));
-
-        verify(restTemplate).exchange(
-                eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID),
-                eq(HttpMethod.DELETE),
-                any(HttpEntity.class),
-                eq(Void.class));
+        verify(restTemplate).exchange(eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class));
         verify(walletRepository, never()).save(any());
     }
 
     @Test
     void signup_ShouldCompensateKeycloakUser_AndThrowKeycloakProvisioningException_OnUnexpectedFailure() {
         mockHappyPathUpToKeycloak();
-        when(userDetailsRepository.save(any(UserDetails.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-        when(walletRepository.save(any(Wallet.class)))
-                .thenThrow(new RuntimeException("DB connection lost"));
-
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(walletRepository.save(any(Wallet.class))).thenThrow(new RuntimeException("DB connection lost"));
         assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
-
-        verify(restTemplate).exchange(
-                eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID),
-                eq(HttpMethod.DELETE),
-                any(HttpEntity.class),
-                eq(Void.class));
+        verify(restTemplate).exchange(eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class));
     }
 
     @Test
     void signup_ShouldStillThrowOriginalException_WhenCompensationDeleteItselfFails() {
         mockHappyPathUpToKeycloak();
-        when(userDetailsRepository.save(any(UserDetails.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate email"));
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class)))
-                .thenThrow(new RestClientException("Keycloak unreachable during rollback"));
-
+        when(userDetailsRepository.save(any(UserDetails.class))).thenThrow(new DataIntegrityViolationException("duplicate email"));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("Keycloak unreachable during rollback"));
         // Compensation failure must be swallowed/logged, not surface instead of the original error.
         assertThrows(UserAlreadyExistsException.class, () -> signUpService.signup(request));
     }
@@ -316,14 +245,10 @@ class SignUpServiceTest {
         when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
         when(roleRepository.findByRoleCode("STUDENT")).thenReturn(Optional.of(role));
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.postForEntity(anyString(), any(), eq(String.class)))
-                .thenReturn(keycloakCreatedResponse(null));
-
+        when(restTemplate.postForEntity(anyString(), any(), eq(String.class))).thenReturn(keycloakCreatedResponse(null));
         assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
-
         verify(restTemplate, never()).exchange(anyString(), eq(HttpMethod.DELETE), any(), eq(Void.class));
     }
-
     // ---------- private helper coverage ----------
 
     @Test
@@ -340,9 +265,7 @@ class SignUpServiceTest {
 
     @Test
     void maskEmail_ShouldReturnPlaceholder_WhenEmailIsInvalidOrNull() {
-        assertThat((String) ReflectionTestUtils.invokeMethod(signUpService, "maskEmail", (Object) null))
-                .isEqualTo("***");
-        assertThat((String) ReflectionTestUtils.invokeMethod(signUpService, "maskEmail", "not-an-email"))
-                .isEqualTo("***");
+        assertThat((String) ReflectionTestUtils.invokeMethod(signUpService, "maskEmail", (Object) null)).isEqualTo("***");
+        assertThat((String) ReflectionTestUtils.invokeMethod(signUpService, "maskEmail", "not-an-email")).isEqualTo("***");
     }
 }

@@ -2,7 +2,6 @@ package com.togsyn.tech.controller;
 
 import com.togsyn.tech.entity.SubSkill;
 import com.togsyn.tech.repo.SubSkillRepository;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,7 +22,6 @@ class SubSkillControllerTest {
 
     @Mock
     private SubSkillRepository repo;
-
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -35,18 +33,12 @@ class SubSkillControllerTest {
     @Test
     void getAllSubSkills_ShouldReturnAll() throws Exception {
         when(repo.findAll()).thenReturn(List.of(new SubSkill()));
-
-        mockMvc.perform(get("/api/subskills"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/subskills")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test
     void getBySkill_ShouldReturnFilteredList() throws Exception {
         when(repo.findBySkillId(7L)).thenReturn(List.of(new SubSkill(), new SubSkill()));
-
-        mockMvc.perform(get("/api/subskills/by-skill/7"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2));
+        mockMvc.perform(get("/api/subskills/by-skill/7")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
     }
 }

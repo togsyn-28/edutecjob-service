@@ -6,11 +6,8 @@ import lombok.Data;
 public class JobSeekerSkillDTO {
 
     private Long id;
-
     private Long skillId;
-
     private String skillName;
-
     private String specialization;
 
 }

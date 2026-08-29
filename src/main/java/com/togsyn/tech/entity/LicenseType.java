@@ -9,12 +9,12 @@ import lombok.Setter;
 @Getter
 @Setter
 public class LicenseType {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "license_type_name")
     private String licenseTypeName;
-
     private Boolean active;
+
 }

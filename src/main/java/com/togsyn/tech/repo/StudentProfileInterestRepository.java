@@ -13,11 +13,10 @@ public interface StudentProfileInterestRepository extends JpaRepository<StudentP
     List<StudentProfileInterest> findByStudentProfile_Id(Long studentProfileId);
 
     void deleteByStudentProfileId(Long studentProfileId);
-    @Query("SELECT DISTINCT spi.studentProfile.userDetails FROM StudentProfileInterest spi " +
-            "WHERE spi.subSkill.id IN :subSkillIds")
+
+    @Query("SELECT DISTINCT spi.studentProfile.userDetails FROM StudentProfileInterest spi " + "WHERE spi.subSkill.id IN :subSkillIds")
     List<UserDetails> findDistinctUsersBySubSkillIdIn(@Param("subSkillIds") List<Long> subSkillIds);
 
-    @Query("SELECT spi.subSkill.id FROM StudentProfileInterest spi " +
-            "WHERE spi.studentProfile.userDetails.userId = :userId")
+    @Query("SELECT spi.subSkill.id FROM StudentProfileInterest spi " + "WHERE spi.studentProfile.userDetails.userId = :userId")
     List<Long> findSubSkillIdsByUserId(@Param("userId") String userId);
 }

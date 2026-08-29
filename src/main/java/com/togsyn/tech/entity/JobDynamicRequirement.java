@@ -13,10 +13,8 @@ public class JobDynamicRequirement {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     private Long jobId;
-
     private String fieldKey;
-
     private String fieldValue;
+
 }

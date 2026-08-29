@@ -6,6 +6,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface JobDynamicRequirementRepository extends JpaRepository<JobDynamicRequirement, Long> {
+
     void deleteByJobId(Long jobId);
-    List<JobDynamicRequirement>findByJobId(Long jobId);
+
+    List<JobDynamicRequirement> findByJobId(Long jobId);
 }

@@ -1,9 +1,8 @@
 package com.togsyn.tech.config;
 
 import org.springframework.beans.factory.annotation.Value;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
@@ -13,23 +12,21 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class S3Config {
 
-    @Value("${aws.access-key}")
-    private String accessKey;
-
-    @Value("${aws.secret-key}")
-    private String secretKey;
-
     @Value("${aws.region}")
     private String region;
 
     /**
-     * Single shared credentials provider, reused by both beans below so
-     * s3Client and s3Presigner can never drift out of sync again.
+     * DefaultCredentialsProvider automatically discovers credentials in this order:
+     * env vars -> Java system properties -> ~/.aws/credentials -> EC2/ECS instance
+     * metadata (IAM role). On EC2 with a role attached, it transparently uses that
+     * role and rotates temporary credentials automatically — no static keys needed,
+     * and nothing to configure differently between local and prod as long as your
+     * local machine has its own AWS credentials configured separately (e.g. via
+     * `aws configure` or a profile), which DefaultCredentialsProvider also picks up.
      */
     @Bean
     public AwsCredentialsProvider awsCredentialsProvider() {
-        AwsBasicCredentials credentials = AwsBasicCredentials.create(accessKey, secretKey);
-        return StaticCredentialsProvider.create(credentials);
+        return DefaultCredentialsProvider.create();
     }
 
     @Bean

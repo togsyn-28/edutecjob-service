@@ -77,6 +77,8 @@ jacocoTestReport {
 
 jacocoTestCoverageVerification {
     dependsOn jacocoTestReport
+    dependsOn compileJava
+    dependsOn processResources
     violationRules {
         rule {
             limit {

@@ -13,9 +13,8 @@ public class QualityStandard {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "quality_standard_name")
     private String qualityStandardName;
-
     private Boolean active;
+
 }

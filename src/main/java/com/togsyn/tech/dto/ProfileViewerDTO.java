@@ -9,14 +9,10 @@ import java.time.LocalDateTime;
 public class ProfileViewerDTO {
 
     private String userId;
-
     private String name;
-
     private String email;
-
     private String role;
-
     private BigDecimal budget;
-
     private LocalDateTime viewedAt;
+
 }

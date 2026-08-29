@@ -24,3 +24,11 @@ management:
 
     livenessstate:
       enabled: true
+
+profile-view:
+  pricing:
+    domestic-country-code: IND
+    domestic-to-domestic-amount: 10
+    domestic-to-foreign-amount: 20
+    foreign-viewer-amount: 1
+    low-balance-threshold: 50

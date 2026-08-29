@@ -8,7 +8,6 @@ import java.util.UUID;
 public class UserProfileDTO {
 
     private UUID userId;
-
     private String profileType;
 
 }

@@ -10,10 +10,6 @@ import java.util.Optional;
 
 public interface UserRoleRepository extends JpaRepository<UserRole, Long> {
 
-    // Retained for backward compatibility with any existing callers.
-    // NOTE: a user can legitimately have multiple roles, so this
-    // single-result method should not be relied on for role checks —
-    // use findAllByUserDetails below instead.
     Optional<UserRole> findByUserDetails_Id(Long userId);
 
     List<UserRole> findAllByUserDetails(UserDetails userDetails);

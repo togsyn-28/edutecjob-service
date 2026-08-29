@@ -40,12 +40,9 @@ public class SignUpService {
     private final CountryRepository countryRepository;
     private final WalletRepository walletRepository;
     private final RestTemplate restTemplate;
-
     private static final String CREDENTIAL_TYPE_PASSWORD = "password";
-
     @Value("${keycloak.base-url}")
     private String keycloakBaseUrl;
-
     @Value("${keycloak.target-realm}")
     private String targetRealm;
 
@@ -57,29 +54,20 @@ public class SignUpService {
      * DB save fails after Keycloak succeeds. See compensateKeycloakUser().
      */
     public void signup(SignupRequestDTO request) {
-
         String normalizedEmail = request.getEmail().trim().toLowerCase();
         request.setEmail(normalizedEmail);
-
         log.info("Signup requested for email: {}", maskEmail(normalizedEmail));
-
         // Fail fast on things Bean Validation can't check (relational lookups)
         validateUserDoesNotExist(normalizedEmail);
-
-        Country country = countryRepository.findById(request.getMobileCountryId())
-                .orElseThrow(() -> new CountryNotFoundException("Selected country is invalid"));
-
+        Country country = countryRepository.findById(request.getMobileCountryId()).orElseThrow(() -> new CountryNotFoundException("Selected country is invalid"));
         List<Role> resolvedRoles = resolveRoles(request.getRole());
-
         // External call happens BEFORE local persistence, so we know exactly
         // what to compensate if the next step fails.
         String keycloakUserId = createUserInKeycloak(request);
-
         try {
             UserDetails user = buildUser(request, country);
             user.setUserId(keycloakUserId);
             user.setUserRoles(buildUserRoles(user, resolvedRoles));
-
             user = userDetailsRepository.save(user);
             Wallet wallet = new Wallet();
             wallet.setUserDetails(user);
@@ -87,18 +75,12 @@ public class SignUpService {
             wallet.setCurrencyCode(country.getCurrencyCode());
             walletRepository.save(wallet);
             log.info("Wallet created successfully for userId:{}", user.getId());
-
             log.info("User registered successfully. userId: {}", keycloakUserId);
-
         } catch (DataIntegrityViolationException dive) {
-            // Most likely a duplicate email race condition slipping past the
-            // earlier check (requires a DB-level UNIQUE constraint on email).
             compensateKeycloakUser(keycloakUserId);
             throw new UserAlreadyExistsException("Email already exists");
-
         } catch (Exception ex) {
-            log.error("Local signup persistence failed after Keycloak user {} was created; rolling back",
-                    keycloakUserId, ex);
+            log.error("Local signup persistence failed after Keycloak user {} was created; rolling back", keycloakUserId, ex);
             compensateKeycloakUser(keycloakUserId);
             throw new KeycloakProvisioningException("Registration failed. Please try again.", ex);
         }
@@ -112,15 +94,11 @@ public class SignUpService {
     }
 
     private List<Role> resolveRoles(List<String> roleCodes) {
-        return roleCodes.stream()
-                .distinct()
-                .map(code -> roleRepository.findByRoleCode(code)
-                        .orElseThrow(() -> new RoleNotFoundException("Invalid role: " + code)))
-                .toList();
+        return roleCodes.stream().distinct().map(code -> roleRepository.findByRoleCode(code).orElseThrow(() -> new RoleNotFoundException("Invalid role: " + code))).toList();
     }
 
     private UserDetails buildUser(SignupRequestDTO request, Country country) {
-        log.info("SIGNUP REQUEST => EMAIL={} FIRSTNAME={} LASTNAME ={}", request.getEmail(),request.getFirstName(),request.getLastName());
+        log.info("SIGNUP REQUEST => EMAIL={} FIRSTNAME={} LASTNAME ={}", request.getEmail(), request.getFirstName(), request.getLastName());
         UserDetails user = new UserDetails();
         user.setFirstName(request.getFirstName().trim());
         user.setLastName(request.getLastName().trim());
@@ -142,29 +120,22 @@ public class SignUpService {
     private String createUserInKeycloak(SignupRequestDTO request) {
         try {
             String token = keycloakUtility.getAdminToken();
-
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(token);
             headers.setContentType(MediaType.APPLICATION_JSON);
-
             Map<String, Object> userPayload = buildUserPayload(request);
             HttpEntity<Map<String, Object>> entity = new HttpEntity<>(userPayload, headers);
-
             String url = String.format("%s/admin/realms/%s/users", keycloakBaseUrl, targetRealm);
-
             ResponseEntity<String> response = restTemplate.postForEntity(url, entity, String.class);
-
             String location = response.getHeaders().getFirst("Location");
             if (location == null) {
                 throw new KeycloakProvisioningException("Identity provider did not confirm user creation");
             }
             return location.substring(location.lastIndexOf("/") + 1);
-
         } catch (RestClientException ex) {
             throw new KeycloakProvisioningException("Failed to create user in identity provider", ex);
         }
     }
-
 
     private void compensateKeycloakUser(String keycloakUserId) {
         if (keycloakUserId == null) {
@@ -174,15 +145,11 @@ public class SignUpService {
             String token = keycloakUtility.getAdminToken();
             HttpHeaders headers = new HttpHeaders();
             headers.setBearerAuth(token);
-
             String url = String.format("%s/admin/realms/%s/users/%s", keycloakBaseUrl, targetRealm, keycloakUserId);
             restTemplate.exchange(url, HttpMethod.DELETE, new HttpEntity<>(headers), Void.class);
-
             log.warn("Compensating delete succeeded for orphaned Keycloak user {}", keycloakUserId);
-
         } catch (Exception ex) {
-            log.error("CRITICAL: failed to roll back Keycloak user {} after local signup failure. " +
-                    "Manual cleanup required — this email is likely stuck.", keycloakUserId, ex);
+            log.error("CRITICAL: failed to roll back Keycloak user {} after local signup failure. " + "Manual cleanup required — this email is likely stuck.", keycloakUserId, ex);
         }
     }
 

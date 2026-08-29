@@ -3,6 +3,7 @@ package com.togsyn.tech.service;
 import com.togsyn.tech.exception.PaymentOrderNotFoundException;
 import com.togsyn.tech.repo.PaymentOrderRepository;
 import com.togsyn.tech.utility.Constants;
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,12 +23,12 @@ import org.springframework.transaction.annotation.Transactional;
  * the same PaymentOrder row).
  */
 @Service
+@RequiredArgsConstructor
 public class PaymentOrderStatusService {
 
     private static final Logger logger = LoggerFactory.getLogger(PaymentOrderStatusService.class);
 
-    @Autowired
-    private PaymentOrderRepository paymentOrderRepository;
+    private final PaymentOrderRepository paymentOrderRepository;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean markCreditFailed(Long orderId, String reason) {

@@ -6,22 +6,14 @@ import lombok.Data;
 public class RecruiterProfileDTO {
 
     private Long id;
-
     private String userId;
-
     private String companyName;
-
     private String companyLogo;
-
     private String website;
-
     private String industry;
-
     private String companySize;
-
     private String aboutCompany;
-
     private String headLine;
-
     private Boolean active;
+
 }

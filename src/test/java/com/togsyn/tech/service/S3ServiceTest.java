@@ -26,9 +26,10 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class S3ServiceTest {
 
-    @Mock private S3Client s3Client;
-    @Mock private S3Presigner s3Presigner;
-
+    @Mock
+    private S3Client s3Client;
+    @Mock
+    private S3Presigner s3Presigner;
     private S3Service s3Service;
 
     @BeforeEach
@@ -39,15 +40,11 @@ class S3ServiceTest {
 
     @Test
     void uploadResume_ShouldUploadToS3_AndReturnGeneratedKey() throws Exception {
-        MockMultipartFile file = new MockMultipartFile(
-                "file", "resume.pdf", "application/pdf", "dummy content".getBytes());
-
+        MockMultipartFile file = new MockMultipartFile("file", "resume.pdf", "application/pdf", "dummy content".getBytes());
         String key = s3Service.uploadResume(file, "u1");
-
         ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
         ArgumentCaptor<RequestBody> bodyCaptor = ArgumentCaptor.forClass(RequestBody.class);
         verify(s3Client).putObject(requestCaptor.capture(), bodyCaptor.capture());
-
         assertThat(requestCaptor.getValue().bucket()).isEqualTo("edutecjob-bucket");
         assertThat(requestCaptor.getValue().contentType()).isEqualTo("application/pdf");
         assertThat(key).startsWith("resumes/u1/");
@@ -56,32 +53,72 @@ class S3ServiceTest {
     }
 
     @Test
-    void uploadResume_ShouldHandleFileWithNoExtension() throws Exception {
-
-        MockMultipartFile file =
-                new MockMultipartFile(
-                        "file",
-                        "resume",
-                        "application/pdf",
-                        "dummy".getBytes());
-
+    void uploadResume_ShouldDeriveExtensionFromContentType_WhenFilenameHasNone() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "resume", "application/pdf", "dummy".getBytes());
         String key = s3Service.uploadResume(file, "u1");
+        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        ArgumentCaptor<RequestBody> bodyCaptor = ArgumentCaptor.forClass(RequestBody.class);
+        verify(s3Client).putObject(requestCaptor.capture(), bodyCaptor.capture());
+        assertThat(requestCaptor.getValue().bucket()).isEqualTo("edutecjob-bucket");
+        assertThat(key).startsWith("resumes/u1/").endsWith(".pdf");
+    }
 
-        ArgumentCaptor<PutObjectRequest> requestCaptor =
-                ArgumentCaptor.forClass(PutObjectRequest.class);
+    @Test
+    void uploadResume_ShouldDeriveExtensionFromContentType_IgnoringClientFilename() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "../../evil.exe", "application/msword", "dummy".getBytes());
+        String key = s3Service.uploadResume(file, "u1");
+        assertThat(key).startsWith("resumes/u1/");
+        assertThat(key).endsWith(".doc");
+        assertThat(key).doesNotContain("..").doesNotContain("evil");
+    }
 
-        ArgumentCaptor<RequestBody> bodyCaptor =
-                ArgumentCaptor.forClass(RequestBody.class);
+    @Test
+    void uploadResume_ShouldUseDocxExtension_ForOpenXmlContentType() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "resume.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "dummy".getBytes());
+        String key = s3Service.uploadResume(file, "u1");
+        assertThat(key).endsWith(".docx");
+    }
 
-        verify(s3Client)
-                .putObject(requestCaptor.capture(),
-                        bodyCaptor.capture());
+    @Test
+    void uploadProfilePhoto_ShouldUploadToS3_AndReturnGeneratedKey() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "photo.jpg", "image/jpeg", "dummy content".getBytes());
+        String key = s3Service.uploadProfilePhoto(file, "u1");
+        ArgumentCaptor<PutObjectRequest> requestCaptor = ArgumentCaptor.forClass(PutObjectRequest.class);
+        verify(s3Client).putObject(requestCaptor.capture(), any(RequestBody.class));
+        assertThat(requestCaptor.getValue().bucket()).isEqualTo("edutecjob-bucket");
+        assertThat(requestCaptor.getValue().contentType()).isEqualTo("image/jpeg");
+        assertThat(key).startsWith("profile-photos/u1/");
+        assertThat(key).endsWith(".jpg");
+    }
 
-        assertThat(requestCaptor.getValue().bucket())
-                .isEqualTo("edutecjob-bucket");
+    @Test
+    void uploadProfilePhoto_ShouldDeriveExtensionFromContentType_IgnoringClientFilename() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "../../evil.png", "image/png", "dummy content".getBytes());
+        String key = s3Service.uploadProfilePhoto(file, "u1");
+        assertThat(key).startsWith("profile-photos/u1/");
+        assertThat(key).endsWith(".png");
+        assertThat(key).doesNotContain("..").doesNotContain("evil");
+    }
 
-        assertThat(key)
-                .startsWith("resumes/u1/");
+    @Test
+    void uploadProfilePhoto_ShouldThrow_WhenFileEmpty() {
+        MockMultipartFile file = new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[0]);
+        assertThrows(InvalidRequestException.class, () -> s3Service.uploadProfilePhoto(file, "u1"));
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
+    void uploadProfilePhoto_ShouldThrow_WhenOverSizeLimit() {
+        MockMultipartFile file = new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[21 * 1024]);
+        assertThrows(InvalidRequestException.class, () -> s3Service.uploadProfilePhoto(file, "u1"));
+        verifyNoInteractions(s3Client);
+    }
+
+    @Test
+    void uploadProfilePhoto_ShouldThrow_WhenContentTypeNotAllowed() {
+        MockMultipartFile file = new MockMultipartFile("file", "photo.gif", "image/gif", "dummy".getBytes());
+        assertThrows(InvalidRequestException.class, () -> s3Service.uploadProfilePhoto(file, "u1"));
+        verifyNoInteractions(s3Client);
     }
 
     @Test
@@ -101,9 +138,7 @@ class S3ServiceTest {
         PresignedGetObjectRequest presignedRequest = mock(PresignedGetObjectRequest.class);
         when(presignedRequest.url()).thenReturn(new URL("https://signed.example.com/resumes/u1/file.pdf"));
         when(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class))).thenReturn(presignedRequest);
-
         String result = s3Service.generatePresignedUrl("resumes/u1/file.pdf");
-
         assertThat(result).isEqualTo("https://signed.example.com/resumes/u1/file.pdf");
     }
 }

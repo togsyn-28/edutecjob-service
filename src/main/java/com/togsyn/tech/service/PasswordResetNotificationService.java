@@ -12,7 +12,6 @@ import org.springframework.stereotype.Service;
 public class PasswordResetNotificationService {
 
     private static final Logger logger = LoggerFactory.getLogger(PasswordResetNotificationService.class);
-
     private final KeycloakUtility keycloakUtility;
 
     public PasswordResetNotificationService(KeycloakUtility keycloakUtility) {

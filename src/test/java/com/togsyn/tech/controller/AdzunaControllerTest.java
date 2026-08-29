@@ -2,7 +2,6 @@ package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.JobSearchResponseDTO;
 import com.togsyn.tech.service.AdzunaService;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +23,6 @@ class AdzunaControllerTest {
 
     @Mock
     private AdzunaService adzunaService;
-
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -37,34 +35,18 @@ class AdzunaControllerTest {
     void searchJobs_ShouldReturnJobList_WithCategory() throws Exception {
         JobSearchResponseDTO job = new JobSearchResponseDTO();
         job.setTitle("Java Developer");
-
         when(adzunaService.getJobs("java", "Hyderabad", "it-jobs")).thenReturn(List.of(job));
-
-        mockMvc.perform(get("/adzuna/search")
-                        .param("keyword", "java")
-                        .param("location", "Hyderabad")
-                        .param("category", "it-jobs"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].title").value("Java Developer"));
+        mockMvc.perform(get("/adzuna/search").param("keyword", "java").param("location", "Hyderabad").param("category", "it-jobs")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].title").value("Java Developer"));
     }
 
     @Test
     void searchJobs_ShouldReturnJobList_WithoutCategory() throws Exception {
         when(adzunaService.getJobs(eq("java"), eq("Hyderabad"), isNull())).thenReturn(List.of());
-
-        mockMvc.perform(get("/adzuna/search")
-                        .param("keyword", "java")
-                        .param("location", "Hyderabad"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+        mockMvc.perform(get("/adzuna/search").param("keyword", "java").param("location", "Hyderabad")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
     void searchJobs_ShouldReturnBadRequest_WhenRequiredParamsMissing() throws Exception {
-        mockMvc.perform(get("/adzuna/search")
-                        .param("keyword", "java"))
-                // location is required (no default) -- Spring returns 400 for missing @RequestParam
-                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/adzuna/search").param("keyword", "java")).andExpect(status().isBadRequest());
     }
 }

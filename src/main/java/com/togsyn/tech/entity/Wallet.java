@@ -18,17 +18,14 @@ public class Wallet {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long walletId;
-
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
-
     @Column(nullable = false)
     private LocalDateTime updatedAt = LocalDateTime.now();
-
     @OneToOne
     @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = false)
     private UserDetails userDetails;
-
     @Column(name = "currency_code", nullable = false)
     private String currencyCode;
+
 }

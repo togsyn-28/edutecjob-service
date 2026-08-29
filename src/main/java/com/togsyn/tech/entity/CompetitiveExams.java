@@ -7,14 +7,14 @@ import lombok.Setter;
 @Entity
 @Getter
 @Setter
-@Table(name="competitive_exams")
+@Table(name = "competitive_exams")
 public class CompetitiveExams {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(name="exam_name")
+    @Column(name = "exam_name")
     private String examName;
-
     private Boolean active;
+
 }
