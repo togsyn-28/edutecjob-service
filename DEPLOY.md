@@ -65,6 +65,7 @@ docker pull 614817375350.dkr.ecr.ap-south-1.amazonaws.com/edutecjob-service:late
 docker stop edutecjob-service
 docker rm edutecjob-service
 docker run -d --name edutecjob-service -p 8080:8080 \
+  --network edutecjob-net \
   -e SPRING_PROFILES_ACTIVE=prod \
   -e DB_URL="<...>" \
   -e DB_USERNAME="<...>" \
@@ -82,6 +83,18 @@ docker run -d --name edutecjob-service -p 8080:8080 \
   614817375350.dkr.ecr.ap-south-1.amazonaws.com/edutecjob-service:latest
 ```
 
+**`--network edutecjob-net` is not optional.** `edutecjob-service` talks to
+`payment-gateway` by container name (`http://payment-gateway:8081/...`, set
+via `PAYMENT_SERVICE_BASE_URL`) — that DNS resolution only works if both
+containers are on the same custom Docker network. The default bridge
+network does *not* support container-to-container name resolution.
+Forgetting this flag doesn't fail loudly at startup — the app boots fine,
+and everything works except wallet recharge/payment, which 500s the first
+time someone tries to use it. If that happens and you don't want to
+recreate the container, connect it to the network live instead:
+`docker network connect edutecjob-net edutecjob-service` (no restart, no
+downtime).
+
 This full env var list comes directly from every `${...}` placeholder in
 `src/main/resources/application-prod.yml` — if that file ever gains a new
 `${SOMETHING}` reference, add it here too. Fill in the actual `<...>` values
@@ -93,6 +106,7 @@ Simpler alternative to retyping all of these each time: keep them in a local
 
 ```bash
 docker run -d --name edutecjob-service -p 8080:8080 \
+  --network edutecjob-net \
   --env-file /path/to/prod.env \
   614817375350.dkr.ecr.ap-south-1.amazonaws.com/edutecjob-service:latest
 ```
@@ -102,10 +116,14 @@ docker run -d --name edutecjob-service -p 8080:8080 \
 ```bash
 docker logs -f edutecjob-service   # watch it boot, confirm no startup errors
 curl -sk https://www.edutecjob.com/api/countries   # confirm the API is actually reachable through nginx
+docker network inspect edutecjob-net --format '{{range .Containers}}{{.Name}} {{end}}'
+# should list both edutecjob-service and payment-gateway
 ```
 
 Also spot-check whatever feature you just changed still works end-to-end
-through the actual frontend, not just that the container started.
+through the actual frontend, not just that the container started — and
+specifically try a wallet recharge at least once, since a missing
+`--network edutecjob-net` won't show up until then (see note in step 4).
 
 ## Notes / known gaps
 
