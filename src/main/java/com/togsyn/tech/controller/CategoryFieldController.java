@@ -397,6 +397,18 @@ public class CategoryFieldController {
         );
     }
 
+    @PostMapping("/companies")
+    public ResponseEntity<?> createCompany(
+            @Valid
+            @RequestBody CreateCompanyRequestDTO dto) {
+
+        log.info("CreateCompany :: name={}", dto.getCompanyName());
+
+        return ResponseEntity.ok(
+                referenceDataService.createCompany(dto.getCompanyName())
+        );
+    }
+
     @GetMapping("/notice-periods")
     public ResponseEntity<?> getNoticePeriods() {
 

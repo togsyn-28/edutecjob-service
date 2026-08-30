@@ -58,6 +58,26 @@ public class ReferenceDataService {
         return companyRepository.findAll();
     }
 
+    /**
+     * Reuses an existing company (case-insensitive match) instead of
+     * creating a duplicate master-data row every time a different recruiter
+     * types the same new company name.
+     */
+    public Company createCompany(String companyName) {
+        String trimmed = companyName == null ? "" : companyName.trim();
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("Company name is required");
+        }
+        return companyRepository.findByCompanyNameIgnoreCase(trimmed)
+                .orElseGet(() -> {
+                    log.info("Creating new company master-data row :: name={}", trimmed);
+                    Company company = new Company();
+                    company.setCompanyName(trimmed);
+                    company.setActive(true);
+                    return companyRepository.save(company);
+                });
+    }
+
     public List<NoticePeriod> getNoticePeriods() {
         log.debug("Fetching notice periods");
         return noticePeriodRepository.findAll();
