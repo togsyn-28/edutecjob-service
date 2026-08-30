@@ -68,8 +68,8 @@ public class CandidateMatchingService {
         return response;
     }
 
-    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, int page, int size) {
-        log.info("Matching candidates search :: caller={} jobId={} page={} size={}", userId, jobId, page, size);
+    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, Long categoryId, int page, int size) {
+        log.info("Matching candidates search :: caller={} jobId={} categoryId={} page={} size={}", userId, jobId, categoryId, page, size);
         final Integer filterMinExperience;
         final Integer filterMaxExperience;
         if (experienceRange != null && !experienceRange.isBlank()) {
@@ -80,27 +80,29 @@ public class CandidateMatchingService {
             filterMinExperience = null;
             filterMaxExperience = null;
         }
-        Job targetJob;
-        if (jobId != null) {
-            targetJob = jobRepository.findById(jobId).filter(j -> j.getCreatedByUserId().equals(userId)).orElseThrow(() -> {
-                log.warn("Blocked IDOR attempt on matching-candidates :: caller={} jobId={}", userId, jobId);
-                return new UnauthorizedAccessException("Job not found or not owned by caller");
-            });
-        } else {
-            targetJob = jobRepository.findTopByCreatedByUserIdOrderByCreatedAtDesc(userId);
+        // An explicit categoryId (from the Category filter) is authoritative.
+        // Otherwise fall back to the category of the caller's job, as before.
+        Long effectiveCategoryId = categoryId;
+        if (effectiveCategoryId == null) {
+            Job targetJob;
+            if (jobId != null) {
+                targetJob = jobRepository.findById(jobId).filter(j -> j.getCreatedByUserId().equals(userId)).orElseThrow(() -> {
+                    log.warn("Blocked IDOR attempt on matching-candidates :: caller={} jobId={}", userId, jobId);
+                    return new UnauthorizedAccessException("Job not found or not owned by caller");
+                });
+            } else {
+                targetJob = jobRepository.findTopByCreatedByUserIdOrderByCreatedAtDesc(userId);
+            }
+            if (targetJob == null) {
+                log.debug("No target job resolved for matching-candidates :: caller={}", userId);
+                return List.of();
+            }
+            effectiveCategoryId = targetJob.getCategoryId();
         }
-        if (targetJob == null) {
-            log.debug("No target job resolved for matching-candidates :: caller={}", userId);
-            return List.of();
-        }
-        Long categoryId = targetJob.getCategoryId();
-        boolean filtersApplied = (skills != null && !skills.isEmpty()) || (locations != null && !locations.isEmpty()) || (experienceRange != null && !experienceRange.isBlank()) || (profileUpdated != null && !profileUpdated.isBlank()) || noticePeriodId != null;
-        List<JobSeekerProfile> candidates;
-        if (!filtersApplied) {
-            candidates = jobSeekerProfileRepository.findBySkillIdAndActiveTrue(categoryId);
-        } else {
-            candidates = jobSeekerProfileRepository.findByActiveTrue();
-        }
+        // Category is always applied as the base pool now, on top of which the
+        // other filters below stack — previously any other filter silently
+        // dropped the category scope and searched every active candidate.
+        List<JobSeekerProfile> candidates = jobSeekerProfileRepository.findBySkillIdAndActiveTrue(effectiveCategoryId);
         List<Map<String, Object>> result = candidates.stream().filter(profile -> !Boolean.TRUE.equals(profile.getUserDetails().getDeleted())).map(profile -> {
             Map<String, Object> candidate = new HashMap<>();
             candidate.put("id", profile.getId());

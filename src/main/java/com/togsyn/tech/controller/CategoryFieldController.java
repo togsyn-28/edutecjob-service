@@ -229,6 +229,7 @@ public class CategoryFieldController {
             @RequestParam(required = false) String experienceRange,
             @RequestParam(required = false) String profileUpdated,
             @RequestParam(required = false) Long noticePeriodId,
+            @RequestParam(required = false) Long categoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @AuthenticationPrincipal Jwt jwt) {
@@ -236,12 +237,12 @@ public class CategoryFieldController {
         String callerUserId = jwt.getSubject();
         size = Math.min(size, Constants.MAX_PAGE_SIZE);
 
-        log.info("Matching-candidates requested :: caller={} jobId={} page={} size={}",
-                callerUserId, jobId, page, size);
+        log.info("Matching-candidates requested :: caller={} jobId={} categoryId={} page={} size={}",
+                callerUserId, jobId, categoryId, page, size);
 
         List<Map<String, Object>> result = candidateMatchingService.getMatchingCandidates(
                 callerUserId, jobId, skills, locations, experienceRange,
-                profileUpdated, noticePeriodId, page, size);
+                profileUpdated, noticePeriodId, categoryId, page, size);
 
         log.debug("Matching-candidates resolved :: caller={} resultCount={}", callerUserId, result.size());
 
