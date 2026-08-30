@@ -80,8 +80,21 @@ docker run -d --name edutecjob-service -p 8080:8080 \
   -e RAZORPAY_KEY_SECRET="<...>" \
   -e ADZUNA_APP_ID="<...>" \
   -e ADZUNA_APP_KEY="<...>" \
+  -e S3_BUCKET_NAME="<...>" \
   614817375350.dkr.ecr.ap-south-1.amazonaws.com/edutecjob-service:latest
 ```
+
+**Do not add `SPRING_JPA_HIBERNATE_DDL_AUTO`.** `ddl-auto` is deliberately
+hardcoded to `validate` in `application-prod.yml` (checks the schema
+matches, never changes it). Spring Boot env vars take *priority* over
+`application.yml` values, so setting this would override `validate` with
+whatever you pick (e.g. `update`) and let Hibernate auto-alter the
+production schema on boot — a real risk to live data, not a missing
+requirement.
+
+No AWS access key/secret needed for S3 either — `S3Config.java` uses
+`DefaultCredentialsProvider`, which picks up the EC2 instance's attached
+IAM role automatically.
 
 **`--network edutecjob-net` is not optional.** `edutecjob-service` talks to
 `payment-gateway` by container name (`http://payment-gateway:8081/...`, set
@@ -97,9 +110,16 @@ downtime).
 
 This full env var list comes directly from every `${...}` placeholder in
 `src/main/resources/application-prod.yml` — if that file ever gains a new
-`${SOMETHING}` reference, add it here too. Fill in the actual `<...>` values
-from wherever you keep them (a saved local env file, password manager, etc.)
-— they're deliberately not written down in this doc.
+`${SOMETHING}` reference, add it here too. To regenerate the list yourself
+rather than trust this doc is still complete:
+
+```bash
+grep -oE '\$\{[A-Z_0-9]+(:[^}]*)?\}' src/main/resources/application-prod.yml | sed -E 's/\$\{([A-Z_0-9]+).*/\1/' | sort -u
+```
+
+Fill in the actual `<...>` values from wherever you keep them (a saved
+local env file, password manager, etc.) — they're deliberately not written
+down in this doc.
 
 Simpler alternative to retyping all of these each time: keep them in a local
 `prod.env` file (git-ignored, never committed) and run:
