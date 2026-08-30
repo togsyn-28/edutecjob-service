@@ -37,6 +37,7 @@ public class ProfileViewService {
     private final NotificationRepository userNotificationRepository;
     private final ProfileViewPricingProperties viewPricingProperties;
     private final UserQueryService userQueryService;
+    private final ViewPricingCalculator viewPricingCalculator;
 
     @Transactional
     public ProfileViewResponseDTO viewUserProfile(String viewerUserId, String targetUserId) {
@@ -87,7 +88,7 @@ public class ProfileViewService {
         Wallet viewerWallet = walletRepository.findByUserDetails_IdForUpdate(viewer.getId()).orElseThrow(() -> new WalletNotFoundException("Wallet not found for viewer"));
         String viewerCountry = viewer.getMobileCountry().getCountryCode();
         String targetCountry = target.getMobileCountry().getCountryCode();
-        BigDecimal amountCharged = calculateViewCost(viewerCountry, targetCountry);
+        BigDecimal amountCharged = viewPricingCalculator.calculateCost(viewerCountry, targetCountry, viewerWallet.getCurrencyCode());
         logger.info("VIEW CHARGE => viewerCountry={} targetCountry={} amount={}", viewerCountry, targetCountry, amountCharged);
         if (viewerWallet.getBalance().compareTo(amountCharged) < 0) {
             throw new InsufficientBalanceException("Insufficient balance. This action requires " + amountCharged);
@@ -187,20 +188,14 @@ public class ProfileViewService {
         }
         String viewerCountry = viewer.getMobileCountry().getCountryCode();
         String targetCountry = target.getMobileCountry().getCountryCode();
-        BigDecimal amount = calculateViewCost(viewerCountry, targetCountry);
+        Wallet viewerWallet = walletRepository.findByUserDetails_Id(viewer.getId());
+        String viewerCurrencyCode = viewerWallet != null ? viewerWallet.getCurrencyCode() : null;
+        BigDecimal amount = viewPricingCalculator.calculateCost(viewerCountry, targetCountry, viewerCurrencyCode);
         logger.info("VIEW COST => viewerCountry={} targetCountry={} amount={}", viewerCountry, targetCountry, amount);
         r.setAmount(amount);
+        r.setCurrencyCode(viewerCurrencyCode);
+        r.setCurrencySymbol(viewerCurrencyCode != null ? resolveCurrencySymbol(viewerCurrencyCode) : null);
         return r;
-    }
-
-    private BigDecimal calculateViewCost(String viewerCountry, String targetCountry) {
-        String domesticCountryCode = viewPricingProperties.getDomesticCountryCode();
-        boolean viewerIsDomestic = domesticCountryCode.equalsIgnoreCase(viewerCountry);
-        boolean targetIsDomestic = domesticCountryCode.equalsIgnoreCase(targetCountry);
-        if (!viewerIsDomestic) {
-            return viewPricingProperties.getForeignViewerAmount();
-        }
-        return targetIsDomestic ? viewPricingProperties.getDomesticToDomesticAmount() : viewPricingProperties.getDomesticToForeignAmount();
     }
 
     private void maybeNotifyLowBalance(UserDetails viewer, BigDecimal balance) {

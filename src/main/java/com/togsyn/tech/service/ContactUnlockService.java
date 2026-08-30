@@ -1,5 +1,6 @@
 package com.togsyn.tech.service;
 
+import com.togsyn.tech.dto.ViewCostResponseDTO;
 import com.togsyn.tech.entity.ContactUnlock;
 import com.togsyn.tech.entity.Currency;
 import com.togsyn.tech.entity.TransactionType;
@@ -35,6 +36,7 @@ public class ContactUnlockService {
     private final WalletRepository walletRepository;
     private final WalletTransactionRepository walletTransactionRepository;
     private final CurrencyRepository currencyRepository;
+    private final ViewPricingCalculator viewPricingCalculator;
 
     @Transactional
     public String unlockContact(String recruiterUserId, String candidateUserId) {
@@ -59,7 +61,9 @@ public class ContactUnlockService {
             log.warn("Wallet not found for recruiter:{}", recruiterUserId);
             return new WalletNotFoundException("Wallet not found");
         });
-        BigDecimal unlockCost = "INR".equalsIgnoreCase(recruiterWallet.getCurrencyCode()) ? BigDecimal.TEN : BigDecimal.ONE;
+        String recruiterCountry = recruiter.getMobileCountry().getCountryCode();
+        String candidateCountry = candidate.getMobileCountry().getCountryCode();
+        BigDecimal unlockCost = viewPricingCalculator.calculateCost(recruiterCountry, candidateCountry, recruiterWallet.getCurrencyCode());
         if (recruiterWallet.getBalance().compareTo(unlockCost) < 0) {
             log.warn("Insufficient balance for contact unlock. recruiter:{} balance:{} required:{}", recruiterUserId, recruiterWallet.getBalance(), unlockCost);
             throw new InsufficientBalanceException("Need at least " + resolveCurrencySymbol(recruiterWallet.getCurrencyCode()) + unlockCost + " to unlock contact details.");
@@ -94,6 +98,37 @@ public class ContactUnlockService {
     public boolean isContactUnlocked(String recruiterUserId, String candidateUserId) {
         log.debug("Checking contact-unlocked :: recruiter={} candidate={}", recruiterUserId, candidateUserId);
         return contactUnlockRepository.existsByUnlockedBy_UserIdAndTargetUser_UserId(recruiterUserId, candidateUserId);
+    }
+
+    /**
+     * Cost preview shown before the recruiter confirms — mirrors
+     * ProfileViewService.getViewCost so the confirm popup can show the real
+     * country-pair-aware price instead of a hardcoded flat number.
+     */
+    public ViewCostResponseDTO getUnlockCost(String recruiterUserId, String candidateUserId) {
+        ViewCostResponseDTO result = new ViewCostResponseDTO();
+        boolean alreadyUnlocked = contactUnlockRepository.existsByUnlockedBy_UserIdAndTargetUser_UserId(recruiterUserId, candidateUserId);
+        result.setAlreadyUnlocked(alreadyUnlocked);
+        if (alreadyUnlocked) {
+            result.setAmount(BigDecimal.ZERO);
+            return result;
+        }
+        UserDetails recruiter = userDetailsRepository.findByUserId(recruiterUserId);
+        if (recruiter == null) {
+            throw new UserNotFoundException("Recruiter not found");
+        }
+        UserDetails candidate = userDetailsRepository.findByUserId(candidateUserId);
+        if (candidate == null) {
+            throw new UserNotFoundException("Candidate not found");
+        }
+        Wallet recruiterWallet = walletRepository.findByUserDetails_Id(recruiter.getId());
+        String recruiterCurrencyCode = recruiterWallet != null ? recruiterWallet.getCurrencyCode() : null;
+        String recruiterCountry = recruiter.getMobileCountry().getCountryCode();
+        String candidateCountry = candidate.getMobileCountry().getCountryCode();
+        result.setAmount(viewPricingCalculator.calculateCost(recruiterCountry, candidateCountry, recruiterCurrencyCode));
+        result.setCurrencyCode(recruiterCurrencyCode);
+        result.setCurrencySymbol(recruiterCurrencyCode != null ? resolveCurrencySymbol(recruiterCurrencyCode) : null);
+        return result;
     }
 
     /**

@@ -51,7 +51,8 @@ class ProfileViewServiceTest {
 
     @BeforeEach
     void setUp() {
-        profileViewService = new ProfileViewService(userDetailsRepository, walletRepository, walletService, contactUnlockRepository, currencyRepository, viewCountRepository, userNotificationRepository, viewPricingProperties, userQueryService);
+        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties());
+        profileViewService = new ProfileViewService(userDetailsRepository, walletRepository, walletService, contactUnlockRepository, currencyRepository, viewCountRepository, userNotificationRepository, viewPricingProperties, userQueryService, viewPricingCalculator);
         ReflectionTestUtils.setField(profileViewService, "userDetailsRepository", userDetailsRepository);
         ReflectionTestUtils.setField(profileViewService, "walletRepository", walletRepository);
         ReflectionTestUtils.setField(profileViewService, "walletService", walletService);
@@ -61,6 +62,7 @@ class ProfileViewServiceTest {
         ReflectionTestUtils.setField(profileViewService, "userNotificationRepository", userNotificationRepository);
         ReflectionTestUtils.setField(profileViewService, "viewPricingProperties", new ProfileViewPricingProperties());
         ReflectionTestUtils.setField(profileViewService, "userQueryService", userQueryService);
+        ReflectionTestUtils.setField(profileViewService, "viewPricingCalculator", viewPricingCalculator);
     }
 
     private UserDetails buildUser(Long id, String userId) {
@@ -206,7 +208,10 @@ class ProfileViewServiceTest {
     }
 
     @Test
-    void viewUserProfile_ShouldCharge1_WhenViewerForeign() {
+    void viewUserProfile_ShouldChargeStrongCurrencyRate_WhenViewerForeignWithUsdWallet() {
+        // USD is a "strong" currency in ProfileViewPricingProperties' default
+        // table (0.50/unlock), not the flat foreignViewerAmount (1) used for
+        // other foreign currencies.
         UserDetails viewer = buildUserWithMobileCountry(1L, "v1", "USA");
         UserDetails target = buildUserWithMobileCountry(2L, "t1", "IND");
         Wallet wallet = buildWallet("10");
@@ -216,6 +221,23 @@ class ProfileViewServiceTest {
         when(contactUnlockRepository.existsByUnlockedByAndTargetUser(viewer, target)).thenReturn(false);
         when(walletRepository.findByUserDetails_IdForUpdate(1L)).thenReturn(Optional.of(wallet));
         when(currencyRepository.findById("USD")).thenReturn(Optional.of(new Currency()));
+        stubMapping(target);
+        profileViewService.viewUserProfile("v1", "t1");
+        assertThat(wallet.getBalance()).isEqualByComparingTo("9.50");
+    }
+
+    @Test
+    void viewUserProfile_ShouldChargeFlatForeignRate_WhenViewerForeignWithNonTableCurrency() {
+        // A currency not in currencyAmountOverrides falls back to foreignViewerAmount (1).
+        UserDetails viewer = buildUserWithMobileCountry(1L, "v1", "USA");
+        UserDetails target = buildUserWithMobileCountry(2L, "t1", "IND");
+        Wallet wallet = buildWallet("10");
+        wallet.setCurrencyCode("XYZ");
+        when(userDetailsRepository.findByUserId("v1")).thenReturn(viewer);
+        when(userDetailsRepository.findByUserId("t1")).thenReturn(target);
+        when(contactUnlockRepository.existsByUnlockedByAndTargetUser(viewer, target)).thenReturn(false);
+        when(walletRepository.findByUserDetails_IdForUpdate(1L)).thenReturn(Optional.of(wallet));
+        when(currencyRepository.findById("XYZ")).thenReturn(Optional.of(new Currency()));
         stubMapping(target);
         profileViewService.viewUserProfile("v1", "t1");
         assertThat(wallet.getBalance()).isEqualByComparingTo("9");

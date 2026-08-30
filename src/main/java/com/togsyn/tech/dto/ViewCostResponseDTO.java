@@ -9,5 +9,7 @@ public class ViewCostResponseDTO {
 
     private BigDecimal amount;
     private boolean alreadyUnlocked;
+    private String currencyCode;
+    private String currencySymbol;
 
 }

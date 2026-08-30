@@ -1,6 +1,7 @@
 package com.togsyn.tech.service;
 
 import com.togsyn.tech.entity.ContactUnlock;
+import com.togsyn.tech.entity.Country;
 import com.togsyn.tech.entity.Currency;
 import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.entity.Wallet;
@@ -13,6 +14,7 @@ import com.togsyn.tech.repo.CurrencyRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
 import com.togsyn.tech.repo.WalletRepository;
 import com.togsyn.tech.repo.WalletTransactionRepository;
+import com.togsyn.tech.utility.ProfileViewPricingProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,18 +50,28 @@ class ContactUnlockServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new ContactUnlockService(userDetailsRepository, contactUnlockRepository, walletRepository, walletTransactionRepository, currencyRepository);
+        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties());
+        service = new ContactUnlockService(userDetailsRepository, contactUnlockRepository, walletRepository, walletTransactionRepository, currencyRepository, viewPricingCalculator);
         ReflectionTestUtils.setField(service, "userDetailsRepository", userDetailsRepository);
         ReflectionTestUtils.setField(service, "contactUnlockRepository", contactUnlockRepository);
         ReflectionTestUtils.setField(service, "walletRepository", walletRepository);
         ReflectionTestUtils.setField(service, "walletTransactionRepository", walletTransactionRepository);
         ReflectionTestUtils.setField(service, "currencyRepository", currencyRepository);
+        ReflectionTestUtils.setField(service, "viewPricingCalculator", viewPricingCalculator);
     }
 
+    /** Domestic (India) by default — matches ProfileViewPricingProperties' domesticCountryCode. */
     private UserDetails buildUserDetails(String userId, Long id) {
+        return buildUserDetails(userId, id, "IND");
+    }
+
+    private UserDetails buildUserDetails(String userId, Long id, String countryCode) {
         UserDetails u = new UserDetails();
         u.setUserId(userId);
         u.setId(id);
+        Country country = new Country();
+        country.setCountryCode(countryCode);
+        u.setMobileCountry(country);
         return u;
     }
 
@@ -173,16 +185,32 @@ class ContactUnlockServiceTest {
     }
 
     @Test
-    void unlockContact_ShouldUseNonInrCost_ForForeignCurrency() {
-        UserDetails recruiter = buildUserDetails(RECRUITER_ID, 1L);
-        UserDetails candidate = buildUserDetails(CANDIDATE_ID, 2L);
+    void unlockContact_ShouldUseStrongCurrencyCost_ForForeignRecruiterWithStrongCurrency() {
+        // Foreign recruiter (non-IND) with a "strong" wallet currency (USD) —
+        // priced at ProfileViewPricingProperties' strong-currency override (0.50),
+        // not the flat foreignViewerAmount (1) used for other foreign currencies.
+        UserDetails recruiter = buildUserDetails(RECRUITER_ID, 1L, "USA");
+        UserDetails candidate = buildUserDetails(CANDIDATE_ID, 2L, "IND");
         Wallet wallet = buildWallet(BigDecimal.valueOf(5), "USD");
         when(userDetailsRepository.findByUserId(RECRUITER_ID)).thenReturn(recruiter);
         when(userDetailsRepository.findByUserId(CANDIDATE_ID)).thenReturn(candidate);
         when(contactUnlockRepository.existsByUnlockedBy_UserIdAndTargetUser_UserId(RECRUITER_ID, CANDIDATE_ID)).thenReturn(false);
         when(walletRepository.findByUserDetails_IdForUpdate(1L)).thenReturn(Optional.of(wallet));
         service.unlockContact(RECRUITER_ID, CANDIDATE_ID);
-        assertThat(wallet.getBalance()).isEqualByComparingTo(BigDecimal.valueOf(4)); // charged BigDecimal.ONE
+        assertThat(wallet.getBalance()).isEqualByComparingTo(BigDecimal.valueOf(4.5)); // charged 0.50
+    }
+
+    @Test
+    void unlockContact_ShouldCharge20_WhenRecruiterIndianCandidateForeign() {
+        UserDetails recruiter = buildUserDetails(RECRUITER_ID, 1L, "IND");
+        UserDetails candidate = buildUserDetails(CANDIDATE_ID, 2L, "USA");
+        Wallet wallet = buildWallet(BigDecimal.valueOf(50), "INR");
+        when(userDetailsRepository.findByUserId(RECRUITER_ID)).thenReturn(recruiter);
+        when(userDetailsRepository.findByUserId(CANDIDATE_ID)).thenReturn(candidate);
+        when(contactUnlockRepository.existsByUnlockedBy_UserIdAndTargetUser_UserId(RECRUITER_ID, CANDIDATE_ID)).thenReturn(false);
+        when(walletRepository.findByUserDetails_IdForUpdate(1L)).thenReturn(Optional.of(wallet));
+        service.unlockContact(RECRUITER_ID, CANDIDATE_ID);
+        assertThat(wallet.getBalance()).isEqualByComparingTo(BigDecimal.valueOf(30)); // charged 20 (domestic->foreign)
     }
 
     @Test

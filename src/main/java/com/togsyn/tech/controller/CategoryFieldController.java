@@ -566,6 +566,15 @@ public class CategoryFieldController {
         return ResponseEntity.ok(response);
     }
 
+    @GetMapping("/unlock-cost")
+    public ResponseEntity<ViewCostResponseDTO> getUnlockCost(
+            @RequestParam String candidateUserId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+        return ResponseEntity.ok(contactUnlockService.getUnlockCost(callerUserId, candidateUserId));
+    }
+
     @GetMapping("/contact-unlocked")
     public ResponseEntity<?> isContactUnlocked(
             @RequestParam String candidateUserId,
