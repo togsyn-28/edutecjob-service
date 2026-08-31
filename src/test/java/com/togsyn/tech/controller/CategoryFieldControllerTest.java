@@ -141,6 +141,9 @@ class CategoryFieldControllerTest {
         JobDTO dto = new JobDTO();
         dto.setId(5L);
         dto.setTitle("Backend Engineer");
+        dto.setCategoryId(1L);
+        dto.setCompanyId(2L);
+        dto.setEmploymentType("FULL_TIME");
         doThrow(new UnauthorizedAccessException("Caller does not own this job")).when(jobService).saveJob(any(JobDTO.class), eq(CALLER_ID));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/category-fields/job").contentType("application/json").content(objectMapper.writeValueAsString(dto))));
     }

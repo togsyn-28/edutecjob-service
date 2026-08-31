@@ -89,7 +89,13 @@ class SignupControllerTest {
     @Test
     void signup_ShouldPropagateException_WhenServiceThrowsUserAlreadyExists() {
         SignupRequestDTO request = new SignupRequestDTO();
+        request.setFirstName("Jane");
+        request.setLastName("Doe");
         request.setEmail("existing@example.com");
+        request.setPassword("Str0ngP@ss");
+        request.setPhone("9999999999");
+        request.setMobileCountryId(1L);
+        request.setRole(List.of("STUDENT"));
         doThrow(new UserAlreadyExistsException("Email already exists")).when(signUpService).signup(any(SignupRequestDTO.class));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/api/auth/signup").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))));
     }

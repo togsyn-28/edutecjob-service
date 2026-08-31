@@ -100,6 +100,8 @@ class UserControllerTest {
         stubJwtSubject("u1");
         UserDetailsDTO dto = new UserDetailsDTO();
         dto.setUserId("u1");
+        dto.setFirstName("Jane");
+        dto.setEmail("jane@example.com");
         doNothing().when(userProfileService).saveUserProfile(any(UserDetailsDTO.class));
         mockMvc.perform(post("/users/more-info").contentType("application/json").content(objectMapper.writeValueAsString(dto))).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true)).andExpect(jsonPath("$.message").value("Profile saved successfully"));
     }
@@ -108,6 +110,8 @@ class UserControllerTest {
     void saveUserProfile_ShouldBlockIDOR_WhenCallerDoesNotOwnProfile() throws Exception {
         UserDetailsDTO dto = new UserDetailsDTO();
         dto.setUserId("victim");
+        dto.setFirstName("Jane");
+        dto.setEmail("jane@example.com");
         Exception ex = assertThrows(Exception.class, () -> mockMvc.perform(post("/users/more-info").with(jwt().jwt(j -> j.subject("attacker"))).contentType("application/json").content(objectMapper.writeValueAsString(dto))));
         assertThat(ex.getCause()).isInstanceOf(UnauthorizedAccessException.class);
         verify(userProfileService, never()).saveUserProfile(any());
