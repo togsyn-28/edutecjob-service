@@ -69,7 +69,7 @@ public class CandidateMatchingService {
         return response;
     }
 
-    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, Long categoryId, int page, int size) {
+    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, Long categoryId, Long minSalary, Long maxSalary, int page, int size) {
         log.info("Matching candidates search :: caller={} jobId={} categoryId={} page={} size={}", userId, jobId, categoryId, page, size);
         final Integer filterMinExperience;
         final Integer filterMaxExperience;
@@ -114,9 +114,17 @@ public class CandidateMatchingService {
             log.debug("Dynamic data count :: userId={} count={}", profile.getUserDetails().getUserId(), dynamicData.size());
             List<String> skillNames = new ArrayList<>();
             Long candidateNoticePeriodId = null;
+            Long candidateExpectedSalary = null;
             for (JobSeekerDynamicData data : dynamicData) {
                 if ("noticePeriod".equalsIgnoreCase(data.getFieldKey())) {
                     candidateNoticePeriodId = Long.parseLong(data.getFieldValue());
+                }
+                if ("expectedSalary".equalsIgnoreCase(data.getFieldKey())) {
+                    try {
+                        candidateExpectedSalary = Long.parseLong(data.getFieldValue());
+                    } catch (NumberFormatException ex) {
+                        log.warn("Non-numeric expectedSalary for userId={} value={}", profile.getUserDetails().getUserId(), data.getFieldValue());
+                    }
                 }
                 if ("skills".equalsIgnoreCase(data.getFieldKey())) {
                     String value = data.getFieldValue();
@@ -139,6 +147,7 @@ public class CandidateMatchingService {
             candidate.put("yearsOfExperience", profile.getYearsOfExperience());
             candidate.put("profileUpdatedAt", profile.getProfileUpdatedAt());
             candidate.put("noticePeriodId", candidateNoticePeriodId);
+            candidate.put("expectedSalary", candidateExpectedSalary);
             candidate.put("skills", skillNames);
             boolean applied = jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(profile.getUserDetails().getUserId(), userId);
             candidate.put("applied", applied);
@@ -172,7 +181,22 @@ public class CandidateMatchingService {
                 case "LAST_90_DAYS" -> updatedAt.isAfter(now.minusDays(90));
                 default -> true;
             };
-        }).filter(candidate -> noticePeriodId == null || noticePeriodId.equals(candidate.get("noticePeriodId"))).sorted(Comparator.comparing((Map<String, Object> candidate) -> (LocalDateTime) candidate.get("profileUpdatedAt"), Comparator.nullsLast(Comparator.naturalOrder())).reversed()).toList();
+        }).filter(candidate -> noticePeriodId == null || noticePeriodId.equals(candidate.get("noticePeriodId"))).filter(candidate -> {
+            if (minSalary == null && maxSalary == null) {
+                return true;
+            }
+            Long expectedSalary = (Long) candidate.get("expectedSalary");
+            if (expectedSalary == null) {
+                return false;
+            }
+            if (minSalary != null && expectedSalary < minSalary) {
+                return false;
+            }
+            if (maxSalary != null && expectedSalary > maxSalary) {
+                return false;
+            }
+            return true;
+        }).sorted(Comparator.comparing((Map<String, Object> candidate) -> (LocalDateTime) candidate.get("profileUpdatedAt"), Comparator.nullsLast(Comparator.naturalOrder())).reversed()).toList();
         log.debug("Matching candidates resolved :: caller={} resultCount={}", userId, result.size());
         return result;
     }

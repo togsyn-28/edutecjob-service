@@ -153,7 +153,7 @@ class CandidateMatchingServiceTest {
     @Test
     void getMatchingCandidates_ShouldReturnEmptyList_WhenNoTargetJob() {
         when(jobRepository.findTopByCreatedByUserIdOrderByCreatedAtDesc(RECRUITER_ID)).thenReturn(null);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, null, null, null, null, null, null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, null, null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).isEmpty();
     }
 
@@ -163,7 +163,7 @@ class CandidateMatchingServiceTest {
         job.setId(5L);
         job.setCreatedByUserId("someone-else");
         when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
-        assertThrows(UnauthorizedAccessException.class, () -> service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, 0, 10));
+        assertThrows(UnauthorizedAccessException.class, () -> service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, null, null, 0, 10));
     }
 
     @Test
@@ -184,7 +184,7 @@ class CandidateMatchingServiceTest {
         when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(candidateProfile));
         when(jobSeekerDynamicDataRepository.findByUserId(CANDIDATE_ID)).thenReturn(List.of());
         when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(CANDIDATE_ID, RECRUITER_ID)).thenReturn(false);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).get("firstName")).isEqualTo("Jane");
     }
@@ -202,7 +202,7 @@ class CandidateMatchingServiceTest {
         deletedProfile.setUserDetails(deletedUser);
         when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
         when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(deletedProfile));
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).isEmpty();
     }
 
@@ -232,7 +232,7 @@ class CandidateMatchingServiceTest {
         when(jobSeekerDynamicDataRepository.findByUserId("cand-2")).thenReturn(List.of());
         when(subSkillRepository.findById(1L)).thenReturn(Optional.of(buildSubSkill(1L, "Java")));
         when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, List.of("java"), null, null, null, null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, List.of("java"), null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).get("firstName")).isNull(); // firstName not set on candidate1 in this test
         assertThat(((List<String>) result.get(0).get("skills"))).containsExactly("Java");
@@ -260,7 +260,7 @@ class CandidateMatchingServiceTest {
         when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(profile1, profile2));
         when(jobSeekerDynamicDataRepository.findByUserId(any())).thenReturn(List.of());
         when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, List.of("Hyderabad"), null, null, null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, List.of("Hyderabad"), null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).get("currentLocation")).isEqualTo("Hyderabad");
     }
@@ -287,7 +287,7 @@ class CandidateMatchingServiceTest {
         when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(recentProfile, staleProfile));
         when(jobSeekerDynamicDataRepository.findByUserId(any())).thenReturn(List.of());
         when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, "TODAY", null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, "TODAY", null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
     }
 
@@ -306,7 +306,7 @@ class CandidateMatchingServiceTest {
         when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
         when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(profile));
         when(jobSeekerDynamicDataRepository.findByUserId(any())).thenReturn(List.of());
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, "LAST_7_DAYS", null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, "LAST_7_DAYS", null, null, null, null, 0, 10);
         assertThat(result).isEmpty();
     }
 
@@ -337,7 +337,7 @@ class CandidateMatchingServiceTest {
         when(jobSeekerDynamicDataRepository.findByUserId("cand-match")).thenReturn(List.of(noticeMatch));
         when(jobSeekerDynamicDataRepository.findByUserId("cand-nomatch")).thenReturn(List.of(noticeNoMatch));
         when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, 2L, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, 2L, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).get("noticePeriodId")).isEqualTo(2L);
     }
@@ -364,8 +364,58 @@ class CandidateMatchingServiceTest {
         when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(inRangeProfile, outOfRangeProfile));
         when(jobSeekerDynamicDataRepository.findByUserId(any())).thenReturn(List.of());
         when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
-        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, "2-6", null, null, null, 0, 10);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, "2-6", null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).get("yearsOfExperience")).isEqualTo(4);
+    }
+
+    @Test
+    void getMatchingCandidates_ShouldFilterBySalaryRange() {
+        Job job = new Job();
+        job.setId(5L);
+        job.setCreatedByUserId(RECRUITER_ID);
+        job.setCategoryId(1L);
+        UserDetails inRange = new UserDetails();
+        inRange.setUserId("cand-inrange");
+        inRange.setDeleted(false);
+        JobSeekerProfile inRangeProfile = new JobSeekerProfile();
+        inRangeProfile.setUserDetails(inRange);
+        UserDetails outOfRange = new UserDetails();
+        outOfRange.setUserId("cand-outofrange");
+        outOfRange.setDeleted(false);
+        JobSeekerProfile outOfRangeProfile = new JobSeekerProfile();
+        outOfRangeProfile.setUserDetails(outOfRange);
+        JobSeekerDynamicData salaryInRange = new JobSeekerDynamicData();
+        salaryInRange.setFieldKey("expectedSalary");
+        salaryInRange.setFieldValue("50000");
+        JobSeekerDynamicData salaryOutOfRange = new JobSeekerDynamicData();
+        salaryOutOfRange.setFieldKey("expectedSalary");
+        salaryOutOfRange.setFieldValue("90000");
+        when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
+        when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(inRangeProfile, outOfRangeProfile));
+        when(jobSeekerDynamicDataRepository.findByUserId("cand-inrange")).thenReturn(List.of(salaryInRange));
+        when(jobSeekerDynamicDataRepository.findByUserId("cand-outofrange")).thenReturn(List.of(salaryOutOfRange));
+        when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, 30000L, 60000L, 0, 10);
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).get("expectedSalary")).isEqualTo(50000L);
+    }
+
+    @Test
+    void getMatchingCandidates_ShouldExcludeCandidate_WhenNoExpectedSalary_ButSalaryFilterApplied() {
+        Job job = new Job();
+        job.setId(5L);
+        job.setCreatedByUserId(RECRUITER_ID);
+        job.setCategoryId(1L);
+        UserDetails candidate = new UserDetails();
+        candidate.setUserId("cand-1");
+        candidate.setDeleted(false);
+        JobSeekerProfile profile = new JobSeekerProfile();
+        profile.setUserDetails(candidate);
+        when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
+        when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(profile));
+        when(jobSeekerDynamicDataRepository.findByUserId("cand-1")).thenReturn(List.of());
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, null, null, null, null, null, null, 30000L, null, 0, 10);
+        assertThat(result).isEmpty();
     }
 }
