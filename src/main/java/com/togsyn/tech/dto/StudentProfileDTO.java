@@ -1,5 +1,6 @@
 package com.togsyn.tech.dto;
 
+import com.togsyn.tech.validation.NoContactInfo;
 import jakarta.validation.Valid;
 import lombok.Data;
 
@@ -13,6 +14,7 @@ public class StudentProfileDTO {
     private String userId;
     private String qualification;
     private String mode;
+    @NoContactInfo
     private String aboutMe;
     private BigDecimal budget;
     private String currency;
@@ -21,6 +23,7 @@ public class StudentProfileDTO {
     private Boolean active;
     private AddressDTO address;
     private String budgetType;
+    @NoContactInfo
     private String headLine;
     @Valid
     private List<StudentProfileInterestDTO> interests;

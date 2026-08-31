@@ -327,7 +327,7 @@ public class UserController {
      */
     @PostMapping(value = "/job-seeker-profile")
     public ResponseEntity<?> saveJobSeekerProfile(
-            @RequestPart("profile") JobSeekerProfileDTO dto,
+            @Valid @RequestPart("profile") JobSeekerProfileDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
 
         String callerUserId = jwt.getSubject();

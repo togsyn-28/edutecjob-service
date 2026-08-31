@@ -1,5 +1,6 @@
 package com.togsyn.tech.dto;
 
+import com.togsyn.tech.validation.NoContactInfo;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -12,8 +13,10 @@ public class JobSeekerProfileDTO {
     private Long id;
     private String userId;
     private List<JobSeekerSkillDTO> jobSeekerSkill = new ArrayList<>();
+    @NoContactInfo
     private String headLine;
     private String currentLocation;
+    @NoContactInfo
     private String aboutMe;
     private String phone;
     private String resumeUrl;
