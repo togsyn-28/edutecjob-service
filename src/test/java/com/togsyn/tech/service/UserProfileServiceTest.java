@@ -276,6 +276,53 @@ class UserProfileServiceTest {
     }
 
     @Test
+    void saveUserProfile_ShouldDeletePreviousS3Photo_WhenReplacedWithNewOne() {
+        UserDetailsDTO dto = new UserDetailsDTO();
+        dto.setUserId("u1");
+        dto.setProfilePhoto("profile-photos/u1/new-uuid.jpg");
+        UserDetails user = buildUser(1L, "u1");
+        user.setProfilePhoto("profile-photos/u1/old-uuid.jpg");
+        when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
+        userProfileService.saveUserProfile(dto);
+        verify(s3Service).deleteObject("profile-photos/u1/old-uuid.jpg");
+    }
+
+    @Test
+    void saveUserProfile_ShouldNotDeleteAnything_WhenPhotoUnchanged() {
+        UserDetailsDTO dto = new UserDetailsDTO();
+        dto.setUserId("u1");
+        dto.setProfilePhoto("profile-photos/u1/same.jpg");
+        UserDetails user = buildUser(1L, "u1");
+        user.setProfilePhoto("profile-photos/u1/same.jpg");
+        when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
+        userProfileService.saveUserProfile(dto);
+        verify(s3Service, never()).deleteObject(any());
+    }
+
+    @Test
+    void saveUserProfile_ShouldNotDelete_WhenNoPreviousPhotoExisted() {
+        UserDetailsDTO dto = new UserDetailsDTO();
+        dto.setUserId("u1");
+        dto.setProfilePhoto("profile-photos/u1/first-photo.jpg");
+        UserDetails user = buildUser(1L, "u1"); // no prior photo
+        when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
+        userProfileService.saveUserProfile(dto);
+        verify(s3Service, never()).deleteObject(any());
+    }
+
+    @Test
+    void saveUserProfile_ShouldNotDelete_WhenPreviousPhotoIsNotAnS3ManagedKey() {
+        UserDetailsDTO dto = new UserDetailsDTO();
+        dto.setUserId("u1");
+        dto.setProfilePhoto("profile-photos/u1/new-uuid.jpg");
+        UserDetails user = buildUser(1L, "u1");
+        user.setProfilePhoto("https://external.example.com/old-avatar.jpg");
+        when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
+        userProfileService.saveUserProfile(dto);
+        verify(s3Service, never()).deleteObject(any());
+    }
+
+    @Test
     void saveUserProfile_ShouldReuseExistingAddress_WhenAddressAlreadyPresent() {
         UserDetailsDTO dto = new UserDetailsDTO();
         dto.setUserId("u1");

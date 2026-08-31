@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
@@ -131,6 +132,21 @@ class S3ServiceTest {
     void generateFileUrl_ShouldBuildCorrectUrl() {
         String result = s3Service.generateFileUrl("resumes/u1/file.pdf");
         assertThat(result).isEqualTo("https://edutecjob-bucket.s3.ap-south-1.amazonaws.com/resumes/u1/file.pdf");
+    }
+
+    @Test
+    void deleteObject_ShouldCallS3ClientWithCorrectBucketAndKey() {
+        s3Service.deleteObject("profile-photos/u1/old.jpg");
+        ArgumentCaptor<DeleteObjectRequest> requestCaptor = ArgumentCaptor.forClass(DeleteObjectRequest.class);
+        verify(s3Client).deleteObject(requestCaptor.capture());
+        assertThat(requestCaptor.getValue().bucket()).isEqualTo("edutecjob-bucket");
+        assertThat(requestCaptor.getValue().key()).isEqualTo("profile-photos/u1/old.jpg");
+    }
+
+    @Test
+    void deleteObject_ShouldSwallowException_WhenS3ClientFails() {
+        when(s3Client.deleteObject(any(DeleteObjectRequest.class))).thenThrow(new RuntimeException("S3 unavailable"));
+        s3Service.deleteObject("profile-photos/u1/old.jpg"); // should not throw
     }
 
     @Test

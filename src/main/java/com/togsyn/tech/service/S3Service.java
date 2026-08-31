@@ -2,11 +2,14 @@ package com.togsyn.tech.service;
 
 import com.togsyn.tech.exception.InvalidRequestException;
 import lombok.RequiredArgsConstructor;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
@@ -23,6 +26,8 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class S3Service {
+
+    private static final Logger logger = LoggerFactory.getLogger(S3Service.class);
 
     @Value("${aws.s3.bucket-name}")
     private String bucketName;
@@ -91,5 +96,13 @@ public class S3Service {
         PutObjectRequest request = PutObjectRequest.builder().bucket(bucketName).key(key).contentType(file.getContentType()).build();
         s3Client.putObject(request, RequestBody.fromBytes(file.getBytes()));
         return key;
+    }
+
+    public void deleteObject(String key) {
+        try {
+            s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucketName).key(key).build());
+        } catch (Exception ex) {
+            logger.warn("Failed to delete stale S3 object key:{}", key, ex);
+        }
     }
 }

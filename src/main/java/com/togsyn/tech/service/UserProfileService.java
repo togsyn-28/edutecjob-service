@@ -39,6 +39,7 @@ public class UserProfileService {
     @Transactional
     public void saveUserProfile(UserDetailsDTO dto) {
         UserDetails user = getUser(dto.getUserId());
+        String previousPhoto = user.getProfilePhoto();
         updateBasicInfo(user, dto);
         saveAddress(user, dto.getAddress());
         saveTeacherProfile(user, dto.getTeacherProfile());
@@ -47,6 +48,13 @@ public class UserProfileService {
         saveRecruiterProfile(user, dto.getRecruiterProfile());
         userDetailsRepository.save(user);
         logger.info("Profile saved successfully. userId:{}", user.getUserId());
+
+        String newPhoto = user.getProfilePhoto();
+        if (previousPhoto != null && !previousPhoto.isBlank()
+                && !previousPhoto.equals(newPhoto)
+                && previousPhoto.startsWith(Constants.PROFILE_PHOTO_S3_PREFIX)) {
+            s3Service.deleteObject(previousPhoto);
+        }
     }
 
     @Transactional
