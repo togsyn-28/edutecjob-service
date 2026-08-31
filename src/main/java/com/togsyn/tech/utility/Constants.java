@@ -23,7 +23,13 @@ public class Constants {
     public static final String NOTIFICATION_FLAG_UNREAD = "N";
     public static final String NOTIFICATION_FLAG_READ = "Y";
 
-    public static final String PROFILE_PHOTO_S3_PREFIX = "/profile-photos";
+    // No leading slash — must match the key format S3Service.uploadProfilePhoto()
+    // actually generates ("profile-photos/{userId}/{uuid}.{ext}"). This previously
+    // had a leading slash, so the startsWith() check in
+    // UserQueryService.mapToUserDTO() never matched — every profile photo fell
+    // through to being returned as a raw S3 key instead of a real URL, regardless
+    // of whether the S3 bucket itself allowed public read.
+    public static final String PROFILE_PHOTO_S3_PREFIX = "profile-photos";
 
     public static final String CONTACT_UNLOCK_TARGET_TYPE = "CONTACT";
     public static final String TXN_STATUS_SUCCESS = "SUCCESS";

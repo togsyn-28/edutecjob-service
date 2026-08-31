@@ -346,11 +346,17 @@ class UserQueryServiceTest {
 
     @Test
     void getUserByUserId_ShouldResolveProfilePhotoViaS3_WhenKeyIsS3Path() {
+        // No leading slash — must match what S3Service.uploadProfilePhoto()
+        // actually generates. A prior version of this fixture used a leading
+        // slash, which matched a bug in Constants.PROFILE_PHOTO_S3_PREFIX
+        // instead of the real key format, so it never caught that every
+        // profile photo was silently falling through to the "not an S3
+        // path" branch in production.
         UserDetails user = buildUser(1L, "u1");
-        user.setProfilePhoto("/profile-photos/u1/photo.jpg");
+        user.setProfilePhoto("profile-photos/u1/photo.jpg");
         when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
         when(modelMapper.map(eq(user), eq(UserDetailsDTO.class))).thenReturn(new UserDetailsDTO());
-        when(s3Service.generatePublicLink("/profile-photos/u1/photo.jpg")).thenReturn("https://cdn.example.com/photo.jpg");
+        when(s3Service.generatePublicLink("profile-photos/u1/photo.jpg")).thenReturn("https://cdn.example.com/photo.jpg");
         UserDetailsDTO result = userQueryService.getUserByUserId("u1");
         assertThat(result.getProfilePhoto()).isEqualTo("https://cdn.example.com/photo.jpg");
     }
