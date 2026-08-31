@@ -6,6 +6,7 @@ import com.togsyn.tech.entity.*;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.Constants;
+import com.togsyn.tech.utility.ProfileViewPricingProperties;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +36,7 @@ public class WalletService {
     private final CurrencyRepository currencyRepository;
     private final PaymentOrderStatusService paymentOrderStatusService;
     private final PaymentTransactionService paymentTransactionService;
+    private final ProfileViewPricingProperties pricingProperties;
     @Value("${payment.razorpay.key-secret}")
     private String razorpayKeySecret;
     @Value("${payment.service.base-url}")
@@ -155,6 +157,13 @@ public class WalletService {
         return txnRepo.findByWalletId(wallet.getWalletId());
     }
 
+    public Map<String, Object> getRechargeMinimum(Long userId) {
+        Wallet wallet = getOrCreateWallet(userId);
+        String currency = wallet.getCurrencyCode();
+        BigDecimal minimum = pricingProperties.getMinimumRechargeAmount(currency);
+        return Map.of("currencyCode", currency, "minimumAmount", minimum);
+    }
+
     @Transactional
     public Map<String, Object> initiateRecharge(Long userId, Integer amount, String method, String accessToken) {
         logger.info("Initiating recharge. userId:{} amount:{} method:{}", userId, amount, method);
@@ -162,10 +171,15 @@ public class WalletService {
             logger.warn("Rejected recharge for non-positive amount. userId:{} amount:{}", userId, amount);
             throw new InvalidRequestException("Amount must be greater than 0");
         }
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("amount", amount);
         Wallet wallet = getOrCreateWallet(userId);
         String currency = wallet.getCurrencyCode();
+        BigDecimal minimum = pricingProperties.getMinimumRechargeAmount(currency);
+        if (BigDecimal.valueOf(amount).compareTo(minimum) < 0) {
+            logger.warn("Rejected recharge below currency minimum. userId:{} amount:{} currency:{} minimum:{}", userId, amount, currency, minimum);
+            throw new InvalidRequestException("Minimum recharge amount is " + minimum.stripTrailingZeros().toPlainString() + " " + currency);
+        }
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("amount", amount);
         payload.put("currency", currency);
         org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
         String token = accessToken.startsWith("Bearer ") ? accessToken.substring(7) : accessToken;
@@ -173,7 +187,20 @@ public class WalletService {
         org.springframework.http.HttpEntity<Map<String, Object>> entity = new org.springframework.http.HttpEntity<>(payload, headers);
         String url = paymentServiceBaseUrl + "/razorpay/create-order";
         logger.info("Calling payment service. url:{}", url);
-        Map<String, Object> response = httpClient().postForObject(url, entity, Map.class);
+        Map<String, Object> response;
+        try {
+            response = httpClient().postForObject(url, entity, Map.class);
+        } catch (org.springframework.web.client.HttpStatusCodeException ex) {
+            // Without this, a rejected currency (or any other payment-gateway
+            // failure) fell through to the generic catch-all exception
+            // handler as an opaque "Something went wrong" — the actual
+            // reason (e.g. Razorpay not supporting this currency for the
+            // account) never reached the user or even showed up cleanly in
+            // these logs.
+            String reason = extractGatewayErrorMessage(ex.getResponseBodyAsString());
+            logger.error("Payment gateway rejected recharge. userId:{} currency:{} amount:{} reason:{}", userId, currency, amount, reason, ex);
+            throw new InvalidRequestException(reason != null ? reason : "Unable to initiate payment at this time");
+        }
         String gatewayOrderId = response != null ? String.valueOf(response.get("id")) : null;
         if (gatewayOrderId == null) {
             logger.error("Payment gateway did not return an order id. method:{}", method);
@@ -181,6 +208,19 @@ public class WalletService {
         }
         recordPendingOrder(userId, gatewayOrderId, BigDecimal.valueOf(amount), currency, method.toUpperCase());
         return response;
+    }
+
+    private String extractGatewayErrorMessage(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return null;
+        }
+        try {
+            Map<?, ?> parsed = new com.fasterxml.jackson.databind.ObjectMapper().readValue(responseBody, Map.class);
+            Object message = parsed.get("message");
+            return message != null ? message.toString() : null;
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private String generateHmacSha256(String data, String secret) {

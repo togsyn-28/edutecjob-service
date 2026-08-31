@@ -7,6 +7,7 @@ import com.togsyn.tech.entity.Currency;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.Constants;
+import com.togsyn.tech.utility.ProfileViewPricingProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,7 +53,7 @@ class WalletServiceTest {
 
     @BeforeEach
     void setUp() {
-        walletService = new WalletService(walletRepo, txnRepo, userDetailsRepository, paymentOrderRepository, currencyRepository, paymentOrderStatusService, paymentTransactionService);
+        walletService = new WalletService(walletRepo, txnRepo, userDetailsRepository, paymentOrderRepository, currencyRepository, paymentOrderStatusService, paymentTransactionService, new ProfileViewPricingProperties());
         ReflectionTestUtils.setField(walletService, "walletRepo", walletRepo);
         ReflectionTestUtils.setField(walletService, "txnRepo", txnRepo);
         ReflectionTestUtils.setField(walletService, "userDetailsRepository", userDetailsRepository);
@@ -216,6 +217,58 @@ class WalletServiceTest {
     }
 
     @Test
+    void initiateRecharge_ShouldThrow_WhenBelowCurrencyMinimum_ForInr() {
+        Wallet wallet = buildWallet(1L, "0");
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        assertThrows(InvalidRequestException.class, () -> walletService.initiateRecharge(100L, 5, "razorpay", "Bearer token"));
+        verify(paymentOrderRepository, never()).save(any());
+    }
+
+    @Test
+    void initiateRecharge_ShouldAllow_OneUnitRecharge_ForStrongForeignCurrency() {
+        Wallet wallet = buildWallet(1L, "0");
+        wallet.setCurrencyCode("USD");
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        when(restTemplate.postForObject(anyString(), any(), eq(Map.class))).thenReturn(Map.of("id", "order_usd"));
+
+        Map<String, Object> result = walletService.initiateRecharge(100L, 1, "razorpay", "Bearer token");
+
+        assertThat(result.get("id")).isEqualTo("order_usd");
+    }
+
+    @Test
+    void initiateRecharge_ShouldThrow_WhenBelowMinimum_ForWeakForeignCurrency() {
+        Wallet wallet = buildWallet(1L, "0");
+        wallet.setCurrencyCode("IDR"); // minimum ~1900 per ProfileViewPricingProperties
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        assertThrows(InvalidRequestException.class, () -> walletService.initiateRecharge(100L, 1, "razorpay", "Bearer token"));
+        verify(paymentOrderRepository, never()).save(any());
+    }
+
+    @Test
+    void getRechargeMinimum_ShouldReturnOne_ForUsd() {
+        Wallet wallet = buildWallet(1L, "0");
+        wallet.setCurrencyCode("USD");
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+
+        Map<String, Object> result = walletService.getRechargeMinimum(100L);
+
+        assertThat(result.get("currencyCode")).isEqualTo("USD");
+        assertThat((BigDecimal) result.get("minimumAmount")).isEqualByComparingTo(BigDecimal.ONE);
+    }
+
+    @Test
+    void getRechargeMinimum_ShouldReturnTen_ForInr() {
+        Wallet wallet = buildWallet(1L, "0");
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+
+        Map<String, Object> result = walletService.getRechargeMinimum(100L);
+
+        assertThat(result.get("currencyCode")).isEqualTo("INR");
+        assertThat((BigDecimal) result.get("minimumAmount")).isEqualByComparingTo(BigDecimal.TEN);
+    }
+
+    @Test
     void getWalletBalance_ShouldThrow_WhenWalletNotFound() {
         when(walletRepo.findByUserDetails_Id(100L)).thenReturn(null);
         assertThrows(WalletNotFoundException.class, () -> walletService.getWalletBalance(100L));
@@ -338,6 +391,27 @@ class WalletServiceTest {
         Map<String, Object> result = walletService.initiateRecharge(100L, 500, "razorpay", "Bearer tok");
         assertThat(result.get("id")).isEqualTo("order_abc");
         verify(paymentOrderRepository).save(any(PaymentOrder.class));
+    }
+
+    @Test
+    void initiateRecharge_ShouldSurfaceGatewayErrorMessage_WhenGatewayRejectsRequest() {
+        Wallet wallet = buildWallet(1L, "0");
+        wallet.setCurrencyCode("USD");
+        when(walletRepo.findByUserDetails_Id(100L)).thenReturn(wallet);
+        String gatewayErrorBody = "{\"message\":\"Payment provider error: currency USD is not supported\"}";
+        org.springframework.web.client.HttpStatusCodeException gatewayError =
+                org.springframework.web.client.HttpClientErrorException.create(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Bad Request",
+                        org.springframework.http.HttpHeaders.EMPTY,
+                        gatewayErrorBody.getBytes(java.nio.charset.StandardCharsets.UTF_8), null);
+        when(restTemplate.postForObject(anyString(), any(), eq(Map.class))).thenThrow(gatewayError);
+
+        InvalidRequestException thrown = org.junit.jupiter.api.Assertions.assertThrows(
+                InvalidRequestException.class,
+                () -> walletService.initiateRecharge(100L, 1, "razorpay", "Bearer tok"));
+
+        assertThat(thrown.getMessage()).isEqualTo("Payment provider error: currency USD is not supported");
+        verify(paymentOrderRepository, never()).save(any());
     }
 
     @Test

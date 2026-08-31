@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Map;
 
 import static java.util.Map.entry;
@@ -85,5 +86,25 @@ public class ProfileViewPricingProperties {
             return foreignViewerAmount;
         }
         return currencyAmountOverrides.getOrDefault(currencyCode.toUpperCase(), foreignViewerAmount);
+    }
+
+    /**
+     * Smallest sensible wallet recharge: enough to afford at least one
+     * unlock in the user's own currency, rounded up to a whole unit (wallet
+     * amounts are integers — see WalletService.initiateRecharge). A flat
+     * ₹10-equivalent floor would force a USD/EUR/CNY user to recharge many
+     * times more than they actually need, since those currencies are worth
+     * far more than ₹10 per unit — most of them (and anything unlisted,
+     * via foreignViewerAmount=1) already work out to a minimum of 1.
+     * Domestic (INR) keeps the flat ₹10 floor matching the
+     * domestic-domestic unlock price directly.
+     */
+    public BigDecimal getMinimumRechargeAmount(String currencyCode) {
+        if (currencyCode == null || "INR".equalsIgnoreCase(currencyCode)) {
+            return domesticToDomesticAmount;
+        }
+        BigDecimal unlockCost = getForeignAmountForCurrency(currencyCode);
+        BigDecimal rounded = unlockCost.setScale(0, RoundingMode.CEILING);
+        return rounded.max(BigDecimal.ONE);
     }
 }
