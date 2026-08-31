@@ -3,15 +3,19 @@ package com.togsyn.tech.controller;
 import com.togsyn.tech.dto.ForgotPasswordRequest;
 import com.togsyn.tech.dto.RoleDTO;
 import com.togsyn.tech.dto.SignupRequestDTO;
+import com.togsyn.tech.dto.SocialProvisionRequestDTO;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.service.AuthService;
 import com.togsyn.tech.service.SignUpService;
+import com.togsyn.tech.service.UserQueryService;
 import com.togsyn.tech.utility.ClientIpUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,11 +32,40 @@ public class SignupController {
     private final AuthService authService;
     private final RoleRepository roleRepository;
     private final SignUpService signUpService;
+    private final UserQueryService userQueryService;
 
     @PostMapping("/signup")
     public ResponseEntity<?> signup(@Valid @RequestBody SignupRequestDTO request) {
         signUpService.signup(request);
         return ResponseEntity.ok(Map.of("message", "User registered successfully"));
+    }
+
+    /**
+     * Called once, right after a user's first successful federated (Google)
+     * login, to create the local profile + wallet that signup() would
+     * normally have created already — see SignUpService.provisionSocialUser
+     * for why this can't just happen automatically inside Keycloak.
+     * Authenticated (not in the permitAll list below): the caller must
+     * already hold a valid Keycloak-issued token from completing the Google
+     * login, and identity/email/name are read from that token, not trusted
+     * from the request body.
+     */
+    @PostMapping("/provision-social-user")
+    public ResponseEntity<?> provisionSocialUser(@Valid @RequestBody SocialProvisionRequestDTO request,
+                                                  @AuthenticationPrincipal Jwt jwt) {
+        String userId = jwt.getSubject();
+        logger.info("Provisioning social login profile :: userId={}", userId);
+
+        signUpService.provisionSocialUser(
+                userId,
+                jwt.getClaimAsString("email"),
+                jwt.getClaimAsString("given_name"),
+                jwt.getClaimAsString("family_name"),
+                request.getPhone(),
+                request.getMobileCountryId()
+        );
+
+        return ResponseEntity.ok(userQueryService.getUserByUserId(userId));
     }
 
     @GetMapping("/roles")

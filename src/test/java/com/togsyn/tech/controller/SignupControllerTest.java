@@ -3,19 +3,29 @@ package com.togsyn.tech.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.togsyn.tech.dto.ForgotPasswordRequest;
 import com.togsyn.tech.dto.SignupRequestDTO;
+import com.togsyn.tech.dto.SocialProvisionRequestDTO;
+import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.entity.Role;
+import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.exception.UserAlreadyExistsException;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.service.AuthService;
 import com.togsyn.tech.service.SignUpService;
+import com.togsyn.tech.service.UserQueryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.MethodParameter;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.support.WebDataBinderFactory;
+import org.springframework.web.context.request.NativeWebRequest;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
+import org.springframework.web.method.support.ModelAndViewContainer;
 
 import java.util.List;
 
@@ -29,19 +39,36 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(MockitoExtension.class)
 class SignupControllerTest {
 
+    private static final String CALLER_ID = "google-federated-user-1";
+
     @Mock
     private AuthService authService;
     @Mock
     private RoleRepository roleRepository;
     @Mock
     private SignUpService signUpService;
+    @Mock
+    private UserQueryService userQueryService;
+    @Mock
+    private Jwt mockJwt;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
-        SignupController controller = new SignupController(authService, roleRepository, signUpService);
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        SignupController controller = new SignupController(authService, roleRepository, signUpService, userQueryService);
+        HandlerMethodArgumentResolver jwtResolver = new HandlerMethodArgumentResolver() {
+            @Override
+            public boolean supportsParameter(MethodParameter parameter) {
+                return parameter.getParameterType().equals(Jwt.class);
+            }
+
+            @Override
+            public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer, NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
+                return mockJwt;
+            }
+        };
+        mockMvc = MockMvcBuilders.standaloneSetup(controller).setCustomArgumentResolvers(jwtResolver).build();
     }
 
     @Test
@@ -85,6 +112,30 @@ class SignupControllerTest {
     void getRoles_ShouldReturnEmptyList_WhenNoRolesExist() throws Exception {
         when(roleRepository.findAll()).thenReturn(List.of());
         mockMvc.perform(get("/api/auth/roles")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void provisionSocialUser_ShouldCreateProfile_UsingClaimsFromJwt_NotRequestBody() throws Exception {
+        when(mockJwt.getSubject()).thenReturn(CALLER_ID);
+        when(mockJwt.getClaimAsString("email")).thenReturn("jane.doe@gmail.com");
+        when(mockJwt.getClaimAsString("given_name")).thenReturn("Jane");
+        when(mockJwt.getClaimAsString("family_name")).thenReturn("Doe");
+
+        SocialProvisionRequestDTO request = new SocialProvisionRequestDTO();
+        request.setPhone("9999999999");
+        request.setMobileCountryId(1L);
+
+        UserDetailsDTO responseDto = new UserDetailsDTO();
+        responseDto.setUserId(CALLER_ID);
+        when(userQueryService.getUserByUserId(CALLER_ID)).thenReturn(responseDto);
+
+        mockMvc.perform(post("/api/auth/provision-social-user")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(CALLER_ID));
+
+        verify(signUpService, times(1)).provisionSocialUser(CALLER_ID, "jane.doe@gmail.com", "Jane", "Doe", "9999999999", 1L);
     }
 
     @Test

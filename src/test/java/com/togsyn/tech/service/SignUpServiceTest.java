@@ -249,6 +249,58 @@ class SignUpServiceTest {
         assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
         verify(restTemplate, never()).exchange(anyString(), eq(HttpMethod.DELETE), any(), eq(Void.class));
     }
+    // ---------- provisionSocialUser ----------
+
+    @Test
+    void provisionSocialUser_ShouldCreateProfileAndWallet_WhenNoExistingRow() {
+        when(userDetailsRepository.findByUserId("google-user-1")).thenReturn(null);
+        when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserDetails result = signUpService.provisionSocialUser("google-user-1", "Jane.Doe@Example.com", "Jane", "Doe", "9999999999", 1L);
+
+        assertThat(result.getUserId()).isEqualTo("google-user-1");
+        assertThat(result.getEmail()).isEqualTo("jane.doe@example.com");
+        ArgumentCaptor<Wallet> walletCaptor = ArgumentCaptor.forClass(Wallet.class);
+        verify(walletRepository).save(walletCaptor.capture());
+        assertThat(walletCaptor.getValue().getCurrencyCode()).isEqualTo("INR");
+        assertThat(walletCaptor.getValue().getBalance()).isEqualByComparingTo(BigDecimal.ZERO);
+        verify(keycloakUtility, never()).getAdminToken();
+    }
+
+    @Test
+    void provisionSocialUser_ShouldReturnExistingRow_WithoutCreatingWallet_WhenAlreadyProvisioned() {
+        UserDetails existing = new UserDetails();
+        existing.setUserId("google-user-1");
+        when(userDetailsRepository.findByUserId("google-user-1")).thenReturn(existing);
+
+        UserDetails result = signUpService.provisionSocialUser("google-user-1", "jane@example.com", "Jane", "Doe", "9999999999", 1L);
+
+        assertThat(result).isSameAs(existing);
+        verify(countryRepository, never()).findById(anyLong());
+        verify(userDetailsRepository, never()).save(any());
+        verify(walletRepository, never()).save(any());
+    }
+
+    @Test
+    void provisionSocialUser_ShouldThrowCountryNotFoundException_WhenCountryInvalid() {
+        when(userDetailsRepository.findByUserId("google-user-1")).thenReturn(null);
+        when(countryRepository.findById(1L)).thenReturn(Optional.empty());
+
+        assertThrows(CountryNotFoundException.class, () -> signUpService.provisionSocialUser("google-user-1", "jane@example.com", "Jane", "Doe", "9999999999", 1L));
+        verify(userDetailsRepository, never()).save(any());
+    }
+
+    @Test
+    void provisionSocialUser_ShouldThrowUserAlreadyExists_OnDataIntegrityViolation() {
+        when(userDetailsRepository.findByUserId("google-user-1")).thenReturn(null);
+        when(countryRepository.findById(1L)).thenReturn(Optional.of(country));
+        when(userDetailsRepository.save(any(UserDetails.class))).thenThrow(new DataIntegrityViolationException("duplicate email"));
+
+        assertThrows(UserAlreadyExistsException.class, () -> signUpService.provisionSocialUser("google-user-1", "existing@example.com", "Jane", "Doe", "9999999999", 1L));
+        verify(walletRepository, never()).save(any());
+    }
+
     // ---------- private helper coverage ----------
 
     @Test

@@ -86,6 +86,42 @@ public class SignUpService {
         }
     }
 
+    /**
+     * Provisions the local profile + wallet for a user who authenticated via
+     * a federated identity provider (e.g. Google) instead of our own signup
+     * form. Keycloak already created the identity itself via first-broker-
+     * login before this is ever called — unlike signup(), there's no
+     * Keycloak user to create here. Idempotent: a repeat call for a userId
+     * that already has a profile (e.g. the browser retries after a network
+     * blip) returns the existing row instead of erroring.
+     */
+    public UserDetails provisionSocialUser(String userId, String email, String firstName, String lastName, String phone, Long mobileCountryId) {
+        UserDetails existing = userDetailsRepository.findByUserId(userId);
+        if (existing != null) {
+            return existing;
+        }
+        Country country = countryRepository.findById(mobileCountryId).orElseThrow(() -> new CountryNotFoundException("Selected country is invalid"));
+        UserDetails user = new UserDetails();
+        user.setUserId(userId);
+        user.setFirstName(firstName);
+        user.setLastName(lastName);
+        user.setEmail(email == null ? null : email.trim().toLowerCase());
+        user.setPhone(phone.trim());
+        user.setMobileCountry(country);
+        try {
+            user = userDetailsRepository.save(user);
+            Wallet wallet = new Wallet();
+            wallet.setUserDetails(user);
+            wallet.setBalance(BigDecimal.ZERO);
+            wallet.setCurrencyCode(country.getCurrencyCode());
+            walletRepository.save(wallet);
+            log.info("Social profile provisioned successfully. userId: {}", userId);
+            return user;
+        } catch (DataIntegrityViolationException dive) {
+            throw new UserAlreadyExistsException("Email already exists");
+        }
+    }
+
     private void validateUserDoesNotExist(String email) {
         UserDetails existingUser = userDetailsRepository.findByEmail(email);
         if (existingUser != null) {
