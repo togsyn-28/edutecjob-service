@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -171,7 +172,7 @@ public class CandidateMatchingService {
                 case "LAST_90_DAYS" -> updatedAt.isAfter(now.minusDays(90));
                 default -> true;
             };
-        }).filter(candidate -> noticePeriodId == null || noticePeriodId.equals(candidate.get("noticePeriodId"))).toList();
+        }).filter(candidate -> noticePeriodId == null || noticePeriodId.equals(candidate.get("noticePeriodId"))).sorted(Comparator.comparing((Map<String, Object> candidate) -> (LocalDateTime) candidate.get("profileUpdatedAt"), Comparator.nullsLast(Comparator.naturalOrder())).reversed()).toList();
         log.debug("Matching candidates resolved :: caller={} resultCount={}", userId, result.size());
         return result;
     }
