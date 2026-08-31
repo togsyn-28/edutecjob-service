@@ -3,6 +3,7 @@ package com.togsyn.tech.service;
 import com.togsyn.tech.entity.Job;
 import com.togsyn.tech.entity.JobSeekerDynamicData;
 import com.togsyn.tech.entity.JobSeekerProfile;
+import com.togsyn.tech.entity.SkillGroupMember;
 import com.togsyn.tech.entity.SubSkill;
 import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
@@ -11,6 +12,7 @@ import com.togsyn.tech.repo.JobApplicationRepository;
 import com.togsyn.tech.repo.JobRepository;
 import com.togsyn.tech.repo.JobSeekerDynamicDataRepository;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
+import com.togsyn.tech.repo.SkillGroupMemberRepository;
 import com.togsyn.tech.repo.SubSkillRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,8 @@ class CandidateMatchingServiceTest {
     @Mock
     private SubSkillRepository subSkillRepository;
     @Mock
+    private SkillGroupMemberRepository skillGroupMemberRepository;
+    @Mock
     private JobRepository jobRepository;
     @Mock
     private JobApplicationRepository jobApplicationRepository;
@@ -55,12 +59,13 @@ class CandidateMatchingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new CandidateMatchingService(jobSeekerProfileRepository, contactUnlockRepository, s3Service, jobSeekerDynamicDataRepository, subSkillRepository, jobRepository, jobApplicationRepository, dynamicFieldResolverService);
+        service = new CandidateMatchingService(jobSeekerProfileRepository, contactUnlockRepository, s3Service, jobSeekerDynamicDataRepository, subSkillRepository, skillGroupMemberRepository, jobRepository, jobApplicationRepository, dynamicFieldResolverService);
         ReflectionTestUtils.setField(service, "jobSeekerProfileRepository", jobSeekerProfileRepository);
         ReflectionTestUtils.setField(service, "contactUnlockRepository", contactUnlockRepository);
         ReflectionTestUtils.setField(service, "s3Service", s3Service);
         ReflectionTestUtils.setField(service, "jobSeekerDynamicDataRepository", jobSeekerDynamicDataRepository);
         ReflectionTestUtils.setField(service, "subSkillRepository", subSkillRepository);
+        ReflectionTestUtils.setField(service, "skillGroupMemberRepository", skillGroupMemberRepository);
         ReflectionTestUtils.setField(service, "jobRepository", jobRepository);
         ReflectionTestUtils.setField(service, "jobApplicationRepository", jobApplicationRepository);
         ReflectionTestUtils.setField(service, "dynamicFieldResolverService", dynamicFieldResolverService);
@@ -235,6 +240,42 @@ class CandidateMatchingServiceTest {
         List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, List.of("java"), null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).get("firstName")).isNull(); // firstName not set on candidate1 in this test
+        assertThat(((List<String>) result.get(0).get("skills"))).containsExactly("Java");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void getMatchingCandidates_ShouldExpandUmbrellaSkill_ToMatchItsMembers() {
+        Job job = new Job();
+        job.setId(5L);
+        job.setCreatedByUserId(RECRUITER_ID);
+        job.setCategoryId(1L);
+        UserDetails candidate1 = new UserDetails();
+        candidate1.setUserId("cand-1");
+        candidate1.setDeleted(false);
+        JobSeekerProfile profile1 = new JobSeekerProfile();
+        profile1.setUserDetails(candidate1);
+        JobSeekerDynamicData skillsData = new JobSeekerDynamicData();
+        skillsData.setFieldKey("skills");
+        skillsData.setFieldValue("[1]"); // candidate tagged with subskill id 1 -> "Java"
+
+        SubSkill backendDevelopment = buildSubSkill(256L, "Backend Development");
+        SubSkill java = buildSubSkill(1L, "Java");
+        SkillGroupMember member = new SkillGroupMember();
+        member.setGroupSubskillId(256L);
+        member.setMemberSubskillId(1L);
+
+        when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
+        when(jobSeekerProfileRepository.findBySkillIdAndActiveTrue(1L)).thenReturn(List.of(profile1));
+        when(jobSeekerDynamicDataRepository.findByUserId("cand-1")).thenReturn(List.of(skillsData));
+        when(subSkillRepository.findById(1L)).thenReturn(Optional.of(java));
+        when(subSkillRepository.findByNameIgnoreCase("Backend Development")).thenReturn(Optional.of(backendDevelopment));
+        when(skillGroupMemberRepository.findByGroupSubskillId(256L)).thenReturn(List.of(member));
+        when(jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(any(), any())).thenReturn(false);
+
+        // Recruiter searches the umbrella term; candidate only has the specific "Java" tag.
+        List<Map<String, Object>> result = service.getMatchingCandidates(RECRUITER_ID, 5L, List.of("Backend Development"), null, null, null, null, null, null, null, 0, 10);
+        assertThat(result).hasSize(1);
         assertThat(((List<String>) result.get(0).get("skills"))).containsExactly("Java");
     }
 
