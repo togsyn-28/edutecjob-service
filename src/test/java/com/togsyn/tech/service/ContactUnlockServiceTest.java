@@ -50,7 +50,10 @@ class ContactUnlockServiceTest {
 
     @BeforeEach
     void setUp() {
-        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties());
+        // ExchangeRateService mock returns Optional.empty() by default (unstubbed),
+        // so ViewPricingCalculator falls back to the static table these tests
+        // were already written against.
+        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties(), mock(ExchangeRateService.class));
         service = new ContactUnlockService(userDetailsRepository, contactUnlockRepository, walletRepository, walletTransactionRepository, currencyRepository, viewPricingCalculator);
         ReflectionTestUtils.setField(service, "userDetailsRepository", userDetailsRepository);
         ReflectionTestUtils.setField(service, "contactUnlockRepository", contactUnlockRepository);
@@ -187,8 +190,9 @@ class ContactUnlockServiceTest {
     @Test
     void unlockContact_ShouldUseStrongCurrencyCost_ForForeignRecruiterWithStrongCurrency() {
         // Foreign recruiter (non-IND) with a "strong" wallet currency (USD) —
-        // priced at ProfileViewPricingProperties' strong-currency override (0.50),
-        // not the flat foreignViewerAmount (1) used for other foreign currencies.
+        // priced at ProfileViewPricingProperties' >5x-domestic override (0.20,
+        // i.e. 5 unlocks per unit), not the flat foreignViewerAmount (1) used
+        // for other foreign currencies.
         UserDetails recruiter = buildUserDetails(RECRUITER_ID, 1L, "USA");
         UserDetails candidate = buildUserDetails(CANDIDATE_ID, 2L, "IND");
         Wallet wallet = buildWallet(BigDecimal.valueOf(5), "USD");
@@ -197,7 +201,7 @@ class ContactUnlockServiceTest {
         when(contactUnlockRepository.existsByUnlockedBy_UserIdAndTargetUser_UserId(RECRUITER_ID, CANDIDATE_ID)).thenReturn(false);
         when(walletRepository.findByUserDetails_IdForUpdate(1L)).thenReturn(Optional.of(wallet));
         service.unlockContact(RECRUITER_ID, CANDIDATE_ID);
-        assertThat(wallet.getBalance()).isEqualByComparingTo(BigDecimal.valueOf(4.5)); // charged 0.50
+        assertThat(wallet.getBalance()).isEqualByComparingTo(BigDecimal.valueOf(4.8)); // charged 0.20
     }
 
     @Test

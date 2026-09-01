@@ -6,7 +6,6 @@ import com.togsyn.tech.entity.*;
 import com.togsyn.tech.exception.*;
 import com.togsyn.tech.repo.*;
 import com.togsyn.tech.utility.Constants;
-import com.togsyn.tech.utility.ProfileViewPricingProperties;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +35,7 @@ public class WalletService {
     private final CurrencyRepository currencyRepository;
     private final PaymentOrderStatusService paymentOrderStatusService;
     private final PaymentTransactionService paymentTransactionService;
-    private final ProfileViewPricingProperties pricingProperties;
+    private final ViewPricingCalculator viewPricingCalculator;
     @Value("${payment.razorpay.key-secret}")
     private String razorpayKeySecret;
     @Value("${payment.service.base-url}")
@@ -160,7 +159,7 @@ public class WalletService {
     public Map<String, Object> getRechargeMinimum(Long userId) {
         Wallet wallet = getOrCreateWallet(userId);
         String currency = wallet.getCurrencyCode();
-        BigDecimal minimum = pricingProperties.getMinimumRechargeAmount(currency);
+        BigDecimal minimum = viewPricingCalculator.getMinimumRechargeAmount(currency);
         return Map.of("currencyCode", currency, "minimumAmount", minimum);
     }
 
@@ -173,7 +172,7 @@ public class WalletService {
         }
         Wallet wallet = getOrCreateWallet(userId);
         String currency = wallet.getCurrencyCode();
-        BigDecimal minimum = pricingProperties.getMinimumRechargeAmount(currency);
+        BigDecimal minimum = viewPricingCalculator.getMinimumRechargeAmount(currency);
         if (BigDecimal.valueOf(amount).compareTo(minimum) < 0) {
             logger.warn("Rejected recharge below currency minimum. userId:{} amount:{} currency:{} minimum:{}", userId, amount, currency, minimum);
             throw new InvalidRequestException("Minimum recharge amount is " + minimum.stripTrailingZeros().toPlainString() + " " + currency);

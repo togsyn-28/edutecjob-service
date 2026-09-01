@@ -51,7 +51,10 @@ class ProfileViewServiceTest {
 
     @BeforeEach
     void setUp() {
-        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties());
+        // ExchangeRateService mock returns Optional.empty() by default (unstubbed),
+        // so ViewPricingCalculator falls back to the static table these tests
+        // were already written against.
+        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties(), mock(ExchangeRateService.class));
         profileViewService = new ProfileViewService(userDetailsRepository, walletRepository, walletService, contactUnlockRepository, currencyRepository, viewCountRepository, userNotificationRepository, viewPricingProperties, userQueryService, viewPricingCalculator);
         ReflectionTestUtils.setField(profileViewService, "userDetailsRepository", userDetailsRepository);
         ReflectionTestUtils.setField(profileViewService, "walletRepository", walletRepository);
@@ -209,9 +212,9 @@ class ProfileViewServiceTest {
 
     @Test
     void viewUserProfile_ShouldChargeStrongCurrencyRate_WhenViewerForeignWithUsdWallet() {
-        // USD is a "strong" currency in ProfileViewPricingProperties' default
-        // table (0.50/unlock), not the flat foreignViewerAmount (1) used for
-        // other foreign currencies.
+        // USD is a ">5x domestic" currency in ProfileViewPricingProperties'
+        // fallback table (0.20/unlock, i.e. 5 unlocks per unit), not the flat
+        // foreignViewerAmount (1) used for other foreign currencies.
         UserDetails viewer = buildUserWithMobileCountry(1L, "v1", "USA");
         UserDetails target = buildUserWithMobileCountry(2L, "t1", "IND");
         Wallet wallet = buildWallet("10");
@@ -223,7 +226,7 @@ class ProfileViewServiceTest {
         when(currencyRepository.findById("USD")).thenReturn(Optional.of(new Currency()));
         stubMapping(target);
         profileViewService.viewUserProfile("v1", "t1");
-        assertThat(wallet.getBalance()).isEqualByComparingTo("9.50");
+        assertThat(wallet.getBalance()).isEqualByComparingTo("9.80");
     }
 
     @Test

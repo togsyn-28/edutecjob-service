@@ -53,7 +53,12 @@ class WalletServiceTest {
 
     @BeforeEach
     void setUp() {
-        walletService = new WalletService(walletRepo, txnRepo, userDetailsRepository, paymentOrderRepository, currencyRepository, paymentOrderStatusService, paymentTransactionService, new ProfileViewPricingProperties());
+        // ExchangeRateService mock returns Optional.empty() for every currency
+        // by default (unstubbed), so ViewPricingCalculator falls back to
+        // ProfileViewPricingProperties' static table — same values these
+        // tests were already written against.
+        ViewPricingCalculator viewPricingCalculator = new ViewPricingCalculator(new ProfileViewPricingProperties(), mock(ExchangeRateService.class));
+        walletService = new WalletService(walletRepo, txnRepo, userDetailsRepository, paymentOrderRepository, currencyRepository, paymentOrderStatusService, paymentTransactionService, viewPricingCalculator);
         ReflectionTestUtils.setField(walletService, "walletRepo", walletRepo);
         ReflectionTestUtils.setField(walletService, "txnRepo", txnRepo);
         ReflectionTestUtils.setField(walletService, "userDetailsRepository", userDetailsRepository);
