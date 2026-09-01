@@ -11,4 +11,6 @@ public interface SubSkillRepository extends JpaRepository<SubSkill, Long> {
     List<SubSkill> findBySkillId(Long skillId);
 
     Optional<SubSkill> findByNameIgnoreCase(String name);
+
+    Optional<SubSkill> findBySkillIdAndNameIgnoreCase(Long skillId, String name);
 }

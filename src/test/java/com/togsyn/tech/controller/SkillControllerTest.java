@@ -1,19 +1,29 @@
 package com.togsyn.tech.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.togsyn.tech.entity.*;
+import com.togsyn.tech.exception.InvalidRequestException;
 import com.togsyn.tech.repo.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,5 +76,48 @@ class SkillControllerTest {
     void getCities_ShouldReturnByStateId() throws Exception {
         when(cityRepository.findByStateId(2L)).thenReturn(List.of(new City()));
         mockMvc.perform(get("/api/cities/2")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void createSkill_ShouldCreateAndReturnNewSkill_WhenNameIsUnique() throws Exception {
+        when(skillRepository.findBySkillNameIgnoreCase("Aviation")).thenReturn(Optional.empty());
+        Skill saved = new Skill();
+        saved.setId(99L);
+        saved.setSkillName("Aviation");
+        when(skillRepository.save(any(Skill.class))).thenReturn(saved);
+
+        mockMvc.perform(post("/api/skills")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(new ObjectMapper().writeValueAsString(java.util.Map.of("skillName", "Aviation"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(99))
+                .andExpect(jsonPath("$.skillName").value("Aviation"));
+
+        ArgumentCaptor<Skill> captor = ArgumentCaptor.forClass(Skill.class);
+        verify(skillRepository).save(captor.capture());
+        assertThat(captor.getValue().getSkillName()).isEqualTo("Aviation");
+    }
+
+    @Test
+    void createSkill_ShouldReject_WhenNameAlreadyExists_CaseInsensitive() {
+        when(skillRepository.findBySkillNameIgnoreCase("it & software")).thenReturn(Optional.of(new Skill()));
+
+        Exception ex = assertThrows(Exception.class, () -> mockMvc.perform(post("/api/skills")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(new ObjectMapper().writeValueAsString(java.util.Map.of("skillName", "it & software")))));
+
+        assertThat(ex.getCause()).isInstanceOf(InvalidRequestException.class);
+    }
+
+    @Test
+    void createSkill_ShouldTrimWhitespace_BeforeCheckingAndSaving() throws Exception {
+        when(skillRepository.findBySkillNameIgnoreCase("Aviation")).thenReturn(Optional.empty());
+        when(skillRepository.save(any(Skill.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mockMvc.perform(post("/api/skills")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(new ObjectMapper().writeValueAsString(java.util.Map.of("skillName", "  Aviation  "))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.skillName").value("Aviation"));
     }
 }
