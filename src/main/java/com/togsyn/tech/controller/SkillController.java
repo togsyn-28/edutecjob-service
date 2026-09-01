@@ -36,7 +36,7 @@ public class SkillController {
 
     @GetMapping("/skills")
     public List<Skill> getSkills() {
-        return skillRepository.findAll();
+        return skillRepository.findAllByOrderBySkillNameAsc();
     }
 
     // Lets a user unblocked by "my category isn't in the list" create their

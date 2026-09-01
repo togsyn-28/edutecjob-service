@@ -50,7 +50,7 @@ class SkillControllerTest {
 
     @Test
     void getSkills_ShouldReturnAll() throws Exception {
-        when(skillRepository.findAll()).thenReturn(List.of(new Skill()));
+        when(skillRepository.findAllByOrderBySkillNameAsc()).thenReturn(List.of(new Skill()));
         mockMvc.perform(get("/api/skills")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 

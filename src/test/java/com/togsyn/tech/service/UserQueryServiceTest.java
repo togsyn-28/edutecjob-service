@@ -120,7 +120,7 @@ class UserQueryServiceTest {
 
     @Test
     void getAllSkills_ShouldReturnList() {
-        when(skillRepository.findAll()).thenReturn(List.of(new Skill(), new Skill()));
+        when(skillRepository.findAllByOrderBySkillNameAsc()).thenReturn(List.of(new Skill(), new Skill()));
         assertThat(userQueryService.getAllSkills()).hasSize(2);
     }
 

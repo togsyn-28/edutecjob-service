@@ -110,7 +110,7 @@ public class UserQueryService {
     // ================= GET ALL SKILLS =================
     public List<Skill> getAllSkills() {
         logger.info("Fetching all skills from repository");
-        List<Skill> skills = skillRepository.findAll();
+        List<Skill> skills = skillRepository.findAllByOrderBySkillNameAsc();
         logger.info("Total skills fetched:{}", skills.size());
         return skills;
     }
