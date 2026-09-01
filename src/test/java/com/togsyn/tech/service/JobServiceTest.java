@@ -397,7 +397,7 @@ class JobServiceTest {
         when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(fullTime, partTime));
         when(companyRepository.findById(any())).thenReturn(Optional.empty());
         when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
-        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, "FULL_TIME", null, null, null, null, null, null, null, 0, 10);
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, List.of("FULL_TIME"), null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getJobId()).isEqualTo("1");
     }
@@ -417,7 +417,7 @@ class JobServiceTest {
         when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(remote, onsite));
         when(companyRepository.findById(any())).thenReturn(Optional.empty());
         when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
-        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, null, null, null, null, null, "REMOTE", null, null, 0, 10);
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, null, null, null, null, null, List.of("REMOTE"), null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getJobId()).isEqualTo("1");
     }
@@ -440,6 +440,28 @@ class JobServiceTest {
         List<JobSearchResponseDTO> result = service.getAllJobs(null, List.of("Hyderabad"), null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getJobId()).isEqualTo("1");
+    }
+
+    @Test
+    void getAllJobs_ShouldStillApplyCategoryFilter_WhenCombinedWithAnotherFilter() {
+        // Regression guard: categoryId used to only be applied when it was
+        // the ONLY filter in play — combining it with e.g. searchText
+        // silently dropped the category restriction entirely.
+        Job itJob = new Job();
+        itJob.setId(1L);
+        itJob.setTitle("Java Developer");
+        itJob.setCategoryId(1L);
+        itJob.setCreatedAt(LocalDateTime.now());
+        Job salesJob = new Job();
+        salesJob.setId(2L);
+        salesJob.setTitle("Java Sales Executive");
+        salesJob.setCategoryId(2L);
+        salesJob.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(itJob, salesJob));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        List<JobSearchResponseDTO> result = service.getAllJobs("java", null, null, null, null, null, null, null, 1L, null, 0, 10);
+        assertThat(result).extracting(JobSearchResponseDTO::getJobId).containsExactly("1");
     }
 
     @Test
@@ -508,6 +530,62 @@ class JobServiceTest {
         when(savedJobRepository.findByUserId("u1")).thenReturn(List.of(new SavedJob()));
         assertThat(service.getSavedJobs("u1")).hasSize(1);
     }
+
+    @Test
+    void unsaveJob_ShouldDeleteBookmark_ForCallerAndJobId() {
+        String result = service.unsaveJob("5", "u1");
+        assertThat(result).isEqualTo("Job Removed From Saved");
+        verify(savedJobRepository).deleteByUserIdAndJobId("u1", "5");
+    }
+
+    @Test
+    void getAllJobs_ShouldMatchAnyOfMultipleEmploymentTypes() {
+        Job fullTime = new Job();
+        fullTime.setId(1L);
+        fullTime.setTitle("FT Job");
+        fullTime.setEmploymentType("FULL_TIME");
+        fullTime.setCreatedAt(LocalDateTime.now());
+        Job partTime = new Job();
+        partTime.setId(2L);
+        partTime.setTitle("PT Job");
+        partTime.setEmploymentType("PART_TIME");
+        partTime.setCreatedAt(LocalDateTime.now());
+        Job contract = new Job();
+        contract.setId(3L);
+        contract.setTitle("Contract Job");
+        contract.setEmploymentType("CONTRACT");
+        contract.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(fullTime, partTime, contract));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, List.of("FULL_TIME", "CONTRACT"), null, null, null, null, null, null, null, 0, 10);
+        assertThat(result).extracting(JobSearchResponseDTO::getJobId).containsExactlyInAnyOrder("1", "3");
+    }
+
+    @Test
+    void getAllJobs_ShouldMatchAnyOfMultipleWorkModes() {
+        Job remote = new Job();
+        remote.setId(1L);
+        remote.setTitle("Remote Job");
+        remote.setWorkMode("REMOTE");
+        remote.setCreatedAt(LocalDateTime.now());
+        Job hybrid = new Job();
+        hybrid.setId(2L);
+        hybrid.setTitle("Hybrid Job");
+        hybrid.setWorkMode("HYBRID");
+        hybrid.setCreatedAt(LocalDateTime.now());
+        Job onsite = new Job();
+        onsite.setId(3L);
+        onsite.setTitle("Onsite Job");
+        onsite.setWorkMode("ONSITE");
+        onsite.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(remote, hybrid, onsite));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, null, null, null, null, null, List.of("REMOTE", "HYBRID"), null, null, 0, 10);
+        assertThat(result).extracting(JobSearchResponseDTO::getJobId).containsExactlyInAnyOrder("1", "2");
+    }
+
     // ---------- saveJobDynamicRequirements ----------
 
     @Test

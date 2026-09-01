@@ -180,7 +180,7 @@ public class JobService {
         log.info("Job deactivated successfully :: caller={} jobId={}", callerUserId, jobId);
     }
 
-    public List<JobSearchResponseDTO> getAllJobs(String searchText, List<String> locations, String employmentType, List<String> skills, String experienceRange, String postedDate, String salaryRange, String workMode, Long categoryId, String userId, int page, int size) {
+    public List<JobSearchResponseDTO> getAllJobs(String searchText, List<String> locations, List<String> employmentType, List<String> skills, String experienceRange, String postedDate, String salaryRange, List<String> workMode, Long categoryId, String userId, int page, int size) {
         log.info("All-jobs search :: searchText={} categoryId={} userId={} page={} size={}", searchText, categoryId, userId, page, size);
         final BigDecimal filterMinSalary;
         final BigDecimal filterMaxSalary;
@@ -212,16 +212,11 @@ public class JobService {
             categoryTag = adzunaService.resolveCategoryTag(skillName);
         }
         final Long categoryFilterId = resolvedCategoryId;
-        boolean filtersApplied = (searchText != null && !searchText.isBlank()) || (locations != null && !locations.isEmpty()) || (employmentType != null && !employmentType.isBlank()) || (skills != null && !skills.isEmpty()) || (experienceRange != null && !experienceRange.isBlank()) || (postedDate != null && !postedDate.isBlank()) || (salaryRange != null && !salaryRange.isBlank()) || (workMode != null && !workMode.isBlank());
+        boolean filtersApplied = (searchText != null && !searchText.isBlank()) || (locations != null && !locations.isEmpty()) || (employmentType != null && !employmentType.isEmpty()) || (skills != null && !skills.isEmpty()) || (experienceRange != null && !experienceRange.isBlank()) || (postedDate != null && !postedDate.isBlank()) || (salaryRange != null && !salaryRange.isBlank()) || (workMode != null && !workMode.isEmpty());
         List<JobSearchResponseDTO> result = new ArrayList<>();
-        // Local Jobs - restricted to the user's associated category
-        // (this is priority #1: our own DB jobs come first)
-        List<JobSearchResponseDTO> localJobs;
-        if (!filtersApplied) {
-            localJobs = jobRepository.findAllByOrderByCreatedAtDesc().stream().filter(job -> categoryFilterId == null || categoryFilterId.equals(job.getCategoryId())).map(this::convertToResponse).toList();
-        } else {
-            localJobs = jobRepository.findAllByOrderByCreatedAtDesc().stream().map(this::convertToResponse).toList();
-        }
+        // Local Jobs - category restriction is applied uniformly below in the
+        // shared filter chain (this is priority #1: our own DB jobs come first)
+        List<JobSearchResponseDTO> localJobs = jobRepository.findAllByOrderByCreatedAtDesc().stream().map(this::convertToResponse).toList();
         result.addAll(localJobs);
         log.debug("Local jobs resolved :: count={}", localJobs.size());
         // Adzuna Jobs - restricted to the matching Adzuna category tag
@@ -238,7 +233,7 @@ public class JobService {
         result.addAll(adzunaJobs);
         log.debug("Adzuna jobs merged :: count={}", adzunaJobs.size());
         // Search Filters
-        result = result.stream().filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && job.getLocation() != null && job.getLocation().toLowerCase().contains(requested.toLowerCase()))).filter(job -> employmentType == null || employmentType.isBlank() || (job.getEmploymentType() != null && job.getEmploymentType().equalsIgnoreCase(employmentType)))
+        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId())).filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && job.getLocation() != null && job.getLocation().toLowerCase().contains(requested.toLowerCase()))).filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && employmentType.stream().anyMatch(requested -> requested != null && job.getEmploymentType().equalsIgnoreCase(requested))))
                 /*
                  * Skill and experience data only exists for EduTecJob's own
                  * postings, not for jobs pulled in from Adzuna. So external
@@ -278,7 +273,7 @@ public class JobService {
                         }
                     }
                     return true;
-                }).filter(job -> workMode == null || workMode.isBlank() || (job.getWorkMode() != null && job.getWorkMode().equalsIgnoreCase(workMode))).toList();
+                }).filter(job -> workMode == null || workMode.isEmpty() || (job.getWorkMode() != null && workMode.stream().anyMatch(requested -> requested != null && job.getWorkMode().equalsIgnoreCase(requested)))).toList();
         // Keep EduTecJob jobs first
         result = new ArrayList<>(result);
         result.sort((a, b) -> Boolean.compare(a.getExternalJob(), b.getExternalJob()));
@@ -319,6 +314,7 @@ public class JobService {
     private JobSearchResponseDTO convertToResponse(Job job) {
         JobSearchResponseDTO dto = new JobSearchResponseDTO();
         dto.setJobId(String.valueOf(job.getId()));
+        dto.setCategoryId(job.getCategoryId());
         dto.setTitle(job.getTitle());
         dto.setLocation(job.getLocation());
         dto.setDescription(job.getDescription());
@@ -361,5 +357,13 @@ public class JobService {
     public List<SavedJob> getSavedJobs(String userId) {
         log.debug("Fetching saved jobs :: userId={}", userId);
         return savedJobRepository.findByUserId(userId);
+    }
+
+    @Transactional
+    public String unsaveJob(String jobId, String callerUserId) {
+        log.info("Removing job bookmark :: userId={} jobId={}", callerUserId, jobId);
+        savedJobRepository.deleteByUserIdAndJobId(callerUserId, jobId);
+        log.info("Job bookmark removed successfully :: userId={} jobId={}", callerUserId, jobId);
+        return "Job Removed From Saved";
     }
 }

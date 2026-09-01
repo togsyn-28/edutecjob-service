@@ -9,6 +9,7 @@ import lombok.Data;
 public class JobSearchResponseDTO {
 
     private String jobId;
+    private Long categoryId;
     private String title;
     private String companyName;
     private String location;

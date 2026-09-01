@@ -474,7 +474,7 @@ public class CategoryFieldController {
             List<String> locations,
 
             @RequestParam(required = false)
-            String employmentType,
+            List<String> employmentType,
 
             @RequestParam(required = false)
             List<String> skills,
@@ -489,7 +489,7 @@ public class CategoryFieldController {
             String salaryRange,
 
             @RequestParam(required = false)
-            String workMode,
+            List<String> workMode,
 
             @RequestParam(required = false)
             Long categoryId,
@@ -551,6 +551,22 @@ public class CategoryFieldController {
     public ResponseEntity<?> getSavedJobs(@AuthenticationPrincipal Jwt jwt) {
         log.debug("Fetching saved jobs :: caller={}", jwt.getSubject());
         return ResponseEntity.ok(jobService.getSavedJobs(jwt.getSubject()));
+    }
+
+    @DeleteMapping("/saved-jobs/{jobId}")
+    public ResponseEntity<?> unsaveJob(
+            @PathVariable String jobId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        log.info("Unsave-job requested :: userId={} jobId={}", callerUserId, jobId);
+
+        String result = jobService.unsaveJob(jobId, callerUserId);
+
+        log.info("Unsave-job result :: userId={} jobId={} result={}", callerUserId, jobId, result);
+
+        return ResponseEntity.ok(result);
     }
 
 

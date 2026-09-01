@@ -430,7 +430,7 @@ class CategoryFieldControllerTest {
 
     @Test
     void getAllJobs_ShouldReturnList_WithFilters() throws Exception {
-        when(jobService.getAllJobs(eq("java"), anyList(), eq("FULL_TIME"), anyList(), eq("2-5"), eq("LAST_7_DAYS"), eq("50000-100000"), eq("REMOTE"), eq(1L), eq("u1"), eq(0), eq(10))).thenReturn(List.of(new JobSearchResponseDTO()));
+        when(jobService.getAllJobs(eq("java"), anyList(), eq(List.of("FULL_TIME")), anyList(), eq("2-5"), eq("LAST_7_DAYS"), eq("50000-100000"), eq(List.of("REMOTE")), eq(1L), eq("u1"), eq(0), eq(10))).thenReturn(List.of(new JobSearchResponseDTO()));
         mockMvc.perform(get("/category-fields/all-jobs").param("searchText", "java").param("locations", "Hyderabad").param("employmentType", "FULL_TIME").param("skills", "Java").param("experienceRange", "2-5").param("postedDate", "LAST_7_DAYS").param("salaryRange", "50000-100000").param("workMode", "REMOTE").param("categoryId", "1").param("userId", "u1").param("page", "0").param("size", "10")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 
@@ -456,6 +456,13 @@ class CategoryFieldControllerTest {
         stubJwtSubject();
         when(jobService.getSavedJobs(CALLER_ID)).thenReturn(List.of(new SavedJob()));
         mockMvc.perform(get("/category-fields/saved-jobs")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void unsaveJob_ShouldReturnResultString() throws Exception {
+        stubJwtSubject();
+        when(jobService.unsaveJob("5", CALLER_ID)).thenReturn("Job Removed From Saved");
+        mockMvc.perform(delete("/category-fields/saved-jobs/5")).andExpect(status().isOk()).andExpect(content().string(containsJson("Job Removed From Saved")));
     }
 
     @Test
