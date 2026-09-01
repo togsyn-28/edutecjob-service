@@ -207,16 +207,32 @@ class UserProfileServiceTest {
         when(subSkillRepository.findById(99L)).thenReturn(Optional.empty());
         assertThrows(SkillNotFoundException.class, () -> userProfileService.saveJobSeekerProfile(dto, "u1"));
     }
+
+    @Test
+    void saveJobSeekerProfile_WithCaller_ShouldPersistResumeOriginalName_WhenResumeUploaded() {
+        JobSeekerProfileDTO dto = new JobSeekerProfileDTO();
+        dto.setResumeS3Key("resumes/u1/generated-uuid.pdf");
+        dto.setResumeOriginalName("My Resume.pdf");
+        UserDetails user = buildUser(1L, "u1");
+        when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
+        when(jobSeekerProfileRepository.findByUserDetailsUserId("u1")).thenReturn(Optional.empty());
+        userProfileService.saveJobSeekerProfile(dto, "u1");
+        ArgumentCaptor<JobSeekerProfile> captor = ArgumentCaptor.forClass(JobSeekerProfile.class);
+        verify(jobSeekerProfileRepository).save(captor.capture());
+        assertThat(captor.getValue().getResumeOriginalName()).isEqualTo("My Resume.pdf");
+    }
     // ---------- deleteResume ----------
 
     @Test
     void deleteResume_ShouldClearS3KeyAndTimestamp() {
         JobSeekerProfile profile = new JobSeekerProfile();
         profile.setResumeS3Key("resumes/u1.pdf");
+        profile.setResumeOriginalName("My Resume.pdf");
         when(jobSeekerProfileRepository.findByUserDetailsUserId("u1")).thenReturn(Optional.of(profile));
         userProfileService.deleteResume("u1");
         assertThat(profile.getResumeS3Key()).isNull();
         assertThat(profile.getResumeUpdatedAt()).isNull();
+        assertThat(profile.getResumeOriginalName()).isNull();
         verify(jobSeekerProfileRepository).save(profile);
     }
 

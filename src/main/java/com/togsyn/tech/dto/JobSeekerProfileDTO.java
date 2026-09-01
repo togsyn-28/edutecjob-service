@@ -28,6 +28,7 @@ public class JobSeekerProfileDTO {
     private Integer yearOfPassing;
     private Long categoryId;
     private String resumeS3Key;
+    private String resumeOriginalName;
     private LocalDateTime resumeUpdatedAt;
     private QualificationDTO qualification;
     private String collegeNameOrSchool;

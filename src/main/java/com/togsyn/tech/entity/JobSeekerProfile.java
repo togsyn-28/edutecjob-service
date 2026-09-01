@@ -34,6 +34,9 @@ public class JobSeekerProfile {
     @Column(length = 2000)
     private String aboutMe;
     private String resumeS3Key;
+    // The S3 key uses a generated UUID to avoid collisions — this preserves
+    // the filename the user actually uploaded so the UI can display it.
+    private String resumeOriginalName;
     private Integer profileViews = 0;
     private Boolean active = true;
     private Integer yearsOfExperience;

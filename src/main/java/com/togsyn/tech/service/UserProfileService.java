@@ -76,6 +76,7 @@ public class UserProfileService {
         profile.setResumeUrl(resumeUrl);
         if (dto.getResumeS3Key() != null && !dto.getResumeS3Key().isBlank()) {
             profile.setResumeUpdatedAt(LocalDateTime.now());
+            profile.setResumeOriginalName(dto.getResumeOriginalName());
         }
         if (dto.getPhone() != null && !dto.getPhone().isBlank() && !dto.getPhone().equals(userDetails.getPhone())) {
             userDetails.setPhone(dto.getPhone());
@@ -118,6 +119,7 @@ public class UserProfileService {
         profile.setProfileUpdatedAt(LocalDateTime.now());
         if (dto.getResumeS3Key() != null && !dto.getResumeS3Key().isBlank()) {
             profile.setResumeUpdatedAt(LocalDateTime.now());
+            profile.setResumeOriginalName(dto.getResumeOriginalName());
         }
         profile.getJobSeekerSkill().clear();
         if (dto.getJobSeekerSkill() != null) {
@@ -147,6 +149,7 @@ public class UserProfileService {
         JobSeekerProfile profile = jobSeekerProfileRepository.findByUserDetailsUserId(callerUserId).orElseThrow(() -> new ProfileNotFoundException("Job seeker profile not found for userId: " + callerUserId));
         profile.setResumeS3Key(null);
         profile.setResumeUpdatedAt(null);
+        profile.setResumeOriginalName(null);
         jobSeekerProfileRepository.save(profile);
     }
 
