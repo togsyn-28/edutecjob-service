@@ -118,6 +118,21 @@ class JobServiceTest {
     }
 
     @Test
+    void saveJobDto_ShouldJoinMultipleLocations_IntoCommaSeparatedColumn() {
+        JobDTO dto = new JobDTO();
+        dto.setTitle("Backend Engineer");
+        dto.setCategoryId(1L);
+        dto.setCompanyId(2L);
+        dto.setEmploymentType(List.of("Full Time"));
+        dto.setLocation(List.of("Hyderabad", "Bangalore", "Remote"));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        service.saveJob(dto, RECRUITER_ID);
+        ArgumentCaptor<Job> captor = ArgumentCaptor.forClass(Job.class);
+        verify(jobRepository).save(captor.capture());
+        assertThat(captor.getValue().getLocation()).isEqualTo("Hyderabad,Bangalore,Remote");
+    }
+
+    @Test
     void saveJobDto_ShouldUpdateExistingJob_WhenCallerOwnsIt() {
         JobDTO dto = new JobDTO();
         dto.setId(5L);
@@ -477,6 +492,29 @@ class JobServiceTest {
         List<JobSearchResponseDTO> result = service.getAllJobs(null, List.of("Hyderabad"), null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getJobId()).isEqualTo("1");
+    }
+
+    @Test
+    void getAllJobs_ShouldMatchJob_WhenAnyOfItsOwnMultipleLocationsMatchesRequested() {
+        // A job posted for multiple locations ("Hyderabad,Bangalore") must
+        // match a search for just one of those, not require an exact
+        // full-string match against the whole comma-joined column.
+        Job multiLocation = new Job();
+        multiLocation.setId(1L);
+        multiLocation.setTitle("Multi-city Job");
+        multiLocation.setLocation("Hyderabad,Bangalore");
+        multiLocation.setCreatedAt(LocalDateTime.now());
+        Job mumbaiOnly = new Job();
+        mumbaiOnly.setId(2L);
+        mumbaiOnly.setTitle("Mumbai Job");
+        mumbaiOnly.setLocation("Mumbai");
+        mumbaiOnly.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(multiLocation, mumbaiOnly));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, List.of("Bangalore"), null, null, null, null, null, null, null, null, 0, 10);
+        assertThat(result).extracting(JobSearchResponseDTO::getJobId).containsExactly("1");
+        assertThat(result.get(0).getLocation()).containsExactly("Hyderabad", "Bangalore");
     }
 
     @Test

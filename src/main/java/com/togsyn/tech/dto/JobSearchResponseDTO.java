@@ -13,7 +13,7 @@ public class JobSearchResponseDTO {
     private Long categoryId;
     private String title;
     private String companyName;
-    private String location;
+    private List<String> location;
     private String description;
     private BigDecimal minSalary;
     private BigDecimal maxSalary;

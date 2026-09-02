@@ -135,7 +135,7 @@ class AdzunaServiceTest {
         assertThat(dto.getJobId()).isEqualTo("adzuna-123");
         assertThat(dto.getTitle()).isEqualTo("Backend Engineer");
         assertThat(dto.getCompanyName()).isEqualTo("Acme Corp");
-        assertThat(dto.getLocation()).isEqualTo("Hyderabad, India");
+        assertThat(dto.getLocation()).containsExactly("Hyderabad, India");
         assertThat(dto.getSource()).isEqualTo("ADZUNA");
         assertThat(dto.getExternalJob()).isTrue();
         assertThat(dto.getMinSalary()).isEqualByComparingTo(java.math.BigDecimal.valueOf(50000.0));
@@ -152,7 +152,7 @@ class AdzunaServiceTest {
         List<JobSearchResponseDTO> result = adzunaService.getJobs("remote", "Anywhere", null);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getCompanyName()).isNull();
-        assertThat(result.get(0).getLocation()).isNull();
+        assertThat(result.get(0).getLocation()).isEmpty();
     }
 
     @Test

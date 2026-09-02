@@ -24,7 +24,9 @@ public class JobDTO {
     @NotBlank(message="Title is required")
     private String title;
 
-    private String location;
+    @NotEmpty(message = "Location is required")
+    @Size(max=10)
+    private List<String> location;
     @PositiveOrZero
     private Integer minExperience;
     @PositiveOrZero

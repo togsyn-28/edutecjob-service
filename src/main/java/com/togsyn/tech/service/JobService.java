@@ -94,7 +94,7 @@ public class JobService {
         job.setCompanyId(dto.getCompanyId());
         job.setEmploymentType(dto.getEmploymentType() != null ? String.join(",", dto.getEmploymentType()) : null);
         job.setWorkMode(dto.getWorkMode());
-        job.setLocation(dto.getLocation());
+        job.setLocation(dto.getLocation() != null ? String.join(",", dto.getLocation()) : null);
         job.setMinExperience(dto.getMinExperience());
         job.setMaxExperience(dto.getMaxExperience());
         job.setMinSalary(dto.getMinSalary());
@@ -233,7 +233,7 @@ public class JobService {
         result.addAll(adzunaJobs);
         log.debug("Adzuna jobs merged :: count={}", adzunaJobs.size());
         // Search Filters
-        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId())).filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && job.getLocation() != null && job.getLocation().toLowerCase().contains(requested.toLowerCase()))).filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && job.getEmploymentType().stream().anyMatch(jobType -> employmentType.stream().anyMatch(requested -> requested != null && jobType.equalsIgnoreCase(requested)))))
+        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId())).filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || (job.getLocation() != null && job.getLocation().stream().anyMatch(jobLoc -> locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && jobLoc.toLowerCase().contains(requested.toLowerCase()))))).filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && job.getEmploymentType().stream().anyMatch(jobType -> employmentType.stream().anyMatch(requested -> requested != null && jobType.equalsIgnoreCase(requested)))))
                 /*
                  * Skill and experience data only exists for EduTecJob's own
                  * postings, not for jobs pulled in from Adzuna. So external
@@ -316,7 +316,7 @@ public class JobService {
         dto.setJobId(String.valueOf(job.getId()));
         dto.setCategoryId(job.getCategoryId());
         dto.setTitle(job.getTitle());
-        dto.setLocation(job.getLocation());
+        dto.setLocation(splitCsv(job.getLocation()));
         dto.setDescription(job.getDescription());
         Company company = companyRepository.findById(job.getCompanyId()).orElse(null);
         dto.setCompanyName(company != null ? company.getCompanyName() : null);
@@ -324,7 +324,7 @@ public class JobService {
         dto.setMinExperience(job.getMinExperience());
         dto.setMaxExperience(job.getMaxExperience());
         dto.setMaxSalary(job.getMaxSalary());
-        dto.setEmploymentType(splitEmploymentTypes(job.getEmploymentType()));
+        dto.setEmploymentType(splitCsv(job.getEmploymentType()));
         dto.setWorkMode(job.getWorkMode());
         dto.setCreatedAt(job.getCreatedAt());
         dto.setSource("EDUTECJOB");
@@ -332,10 +332,10 @@ public class JobService {
         return dto;
     }
 
-    // Job.employmentType is stored as a comma-joined string (e.g. "Full
-    // Time,Part Time") in a single column — this is the read-side inverse
-    // of the String.join(",", ...) done when saving.
-    private List<String> splitEmploymentTypes(String raw) {
+    // Job.employmentType and Job.location are each stored as a comma-joined
+    // string (e.g. "Full Time,Part Time") in a single column — this is the
+    // read-side inverse of the String.join(",", ...) done when saving.
+    private List<String> splitCsv(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }

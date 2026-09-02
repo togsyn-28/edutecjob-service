@@ -77,7 +77,7 @@ public class AdzunaService {
         dto.setJobId(job.getId());
         dto.setTitle(job.getTitle());
         dto.setCompanyName(job.getCompany() != null ? job.getCompany().getDisplayName() : null);
-        dto.setLocation(job.getLocation() != null ? job.getLocation().getDisplayName() : null);
+        dto.setLocation(job.getLocation() != null && job.getLocation().getDisplayName() != null ? List.of(job.getLocation().getDisplayName()) : List.of());
         if (job.getCreated() != null) {
             dto.setCreatedAt(java.time.OffsetDateTime.parse(job.getCreated()).toLocalDateTime());
         }

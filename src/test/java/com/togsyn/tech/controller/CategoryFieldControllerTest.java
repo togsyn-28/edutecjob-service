@@ -129,6 +129,7 @@ class CategoryFieldControllerTest {
         dto.setCategoryId(1L);
         dto.setCompanyId(2L);
         dto.setEmploymentType(List.of("FULL_TIME"));
+        dto.setLocation(List.of("Hyderabad"));
         dto.setWorkMode("REMOTE");
         dto.setOpenings(3);
         when(jobService.saveJob(any(JobDTO.class), eq(CALLER_ID))).thenReturn(99L);
@@ -144,6 +145,7 @@ class CategoryFieldControllerTest {
         dto.setCategoryId(1L);
         dto.setCompanyId(2L);
         dto.setEmploymentType(List.of("FULL_TIME"));
+        dto.setLocation(List.of("Hyderabad"));
         doThrow(new UnauthorizedAccessException("Caller does not own this job")).when(jobService).saveJob(any(JobDTO.class), eq(CALLER_ID));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/category-fields/job").contentType("application/json").content(objectMapper.writeValueAsString(dto))));
     }
