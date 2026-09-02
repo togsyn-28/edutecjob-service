@@ -309,9 +309,27 @@ class CategoryFieldControllerTest {
     }
 
     @Test
-    void getCompanies_ShouldReturnAll() throws Exception {
-        when(referenceDataService.getCompanies()).thenReturn(List.of(new Company()));
+    void getCompanies_ShouldReturnAll_WhenNoSkillIdGiven() throws Exception {
+        when(referenceDataService.getCompanies(null)).thenReturn(List.of(new Company()));
         mockMvc.perform(get("/category-fields/companies")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void getCompanies_ShouldPassSkillId_WhenProvided() throws Exception {
+        when(referenceDataService.getCompanies(7L)).thenReturn(List.of(new Company()));
+        mockMvc.perform(get("/category-fields/companies").param("skillId", "7")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void createCompany_ShouldPassSkillId() throws Exception {
+        CreateCompanyRequestDTO dto = new CreateCompanyRequestDTO();
+        dto.setCompanyName("Apollo Hospitals");
+        dto.setSkillId(7L);
+        Company created = new Company();
+        created.setCompanyName("Apollo Hospitals");
+        created.setSkillId(7L);
+        when(referenceDataService.createCompany("Apollo Hospitals", 7L)).thenReturn(created);
+        mockMvc.perform(post("/category-fields/companies").contentType("application/json").content(objectMapper.writeValueAsString(dto))).andExpect(status().isOk()).andExpect(jsonPath("$.companyName").value("Apollo Hospitals"));
     }
 
     @Test

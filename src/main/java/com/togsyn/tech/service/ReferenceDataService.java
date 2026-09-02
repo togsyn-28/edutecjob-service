@@ -53,27 +53,36 @@ public class ReferenceDataService {
         return categoryFieldRepository.findBySkillIdAndRecruiterVisibleTrue(skillId);
     }
 
-    public List<Company> getCompanies() {
-        log.debug("Fetching all companies");
-        return companyRepository.findAll();
+    // Companies scoped to the requested category (plus the universal
+    // "Other" row) — null skillId falls back to the full list, for callers
+    // that haven't picked a category yet.
+    public List<Company> getCompanies(Long skillId) {
+        log.debug("Fetching companies :: skillId={}", skillId);
+        return skillId == null
+                ? companyRepository.findAll()
+                : companyRepository.findBySkillIdOrSkillIdIsNull(skillId);
     }
 
     /**
      * Reuses an existing company (case-insensitive match) instead of
      * creating a duplicate master-data row every time a different recruiter
-     * types the same new company name.
+     * types the same new company name. New rows are tagged with the
+     * category they were created under; an existing match's category is
+     * left as-is (the same real employer can legitimately be reused across
+     * categories, e.g. a hospital chain also hiring for IT roles).
      */
-    public Company createCompany(String companyName) {
+    public Company createCompany(String companyName, Long skillId) {
         String trimmed = companyName == null ? "" : companyName.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("Company name is required");
         }
         return companyRepository.findByCompanyNameIgnoreCase(trimmed)
                 .orElseGet(() -> {
-                    log.info("Creating new company master-data row :: name={}", trimmed);
+                    log.info("Creating new company master-data row :: name={} skillId={}", trimmed, skillId);
                     Company company = new Company();
                     company.setCompanyName(trimmed);
                     company.setActive(true);
+                    company.setSkillId(skillId);
                     return companyRepository.save(company);
                 });
     }

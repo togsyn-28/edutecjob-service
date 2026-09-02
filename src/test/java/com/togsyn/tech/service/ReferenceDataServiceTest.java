@@ -13,6 +13,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -108,9 +109,36 @@ class ReferenceDataServiceTest {
     }
 
     @Test
-    void getCompanies_ShouldReturnAll() {
+    void getCompanies_ShouldReturnAll_WhenNoSkillIdGiven() {
         when(companyRepository.findAll()).thenReturn(List.of(new Company()));
-        assertThat(service.getCompanies()).hasSize(1);
+        assertThat(service.getCompanies(null)).hasSize(1);
+    }
+
+    @Test
+    void getCompanies_ShouldReturnScopedToCategory_WhenSkillIdGiven() {
+        when(companyRepository.findBySkillIdOrSkillIdIsNull(7L)).thenReturn(List.of(new Company()));
+        assertThat(service.getCompanies(7L)).hasSize(1);
+    }
+
+    @Test
+    void createCompany_ShouldTagNewCompanyWithSkillId() {
+        when(companyRepository.findByCompanyNameIgnoreCase("Apollo Hospitals")).thenReturn(Optional.empty());
+        when(companyRepository.save(any(Company.class))).thenAnswer(inv -> inv.getArgument(0));
+        Company result = service.createCompany("Apollo Hospitals", 7L);
+        assertThat(result.getSkillId()).isEqualTo(7L);
+        assertThat(result.getCompanyName()).isEqualTo("Apollo Hospitals");
+    }
+
+    @Test
+    void createCompany_ShouldReuseExisting_AndLeaveItsSkillIdUnchanged() {
+        Company existing = new Company();
+        existing.setCompanyName("Apollo Hospitals");
+        existing.setSkillId(7L);
+        when(companyRepository.findByCompanyNameIgnoreCase("Apollo Hospitals")).thenReturn(Optional.of(existing));
+        Company result = service.createCompany("Apollo Hospitals", 10L);
+        assertThat(result).isSameAs(existing);
+        assertThat(result.getSkillId()).isEqualTo(7L);
+        verify(companyRepository, never()).save(any());
     }
 
     @Test

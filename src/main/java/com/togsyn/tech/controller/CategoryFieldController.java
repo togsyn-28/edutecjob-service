@@ -391,12 +391,13 @@ public class CategoryFieldController {
     }
 
     @GetMapping("/companies")
-    public ResponseEntity<?> getCompanies() {
+    public ResponseEntity<?> getCompanies(
+            @RequestParam(required = false) Long skillId) {
 
-        log.debug("Fetching companies");
+        log.debug("Fetching companies :: skillId={}", skillId);
 
         return ResponseEntity.ok(
-                referenceDataService.getCompanies()
+                referenceDataService.getCompanies(skillId)
         );
     }
 
@@ -405,10 +406,10 @@ public class CategoryFieldController {
             @Valid
             @RequestBody CreateCompanyRequestDTO dto) {
 
-        log.info("CreateCompany :: name={}", dto.getCompanyName());
+        log.info("CreateCompany :: name={} skillId={}", dto.getCompanyName(), dto.getSkillId());
 
         return ResponseEntity.ok(
-                referenceDataService.createCompany(dto.getCompanyName())
+                referenceDataService.createCompany(dto.getCompanyName(), dto.getSkillId())
         );
     }
 
