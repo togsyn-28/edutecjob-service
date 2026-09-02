@@ -149,9 +149,11 @@ class SignUpServiceTest {
         assertThat(payload.get("username")).isEqualTo("jane.doe@example.com");
         assertThat(payload.get("email")).isEqualTo("jane.doe@example.com");
         assertThat(payload.get("enabled")).isEqualTo(true);
-        // New signups only require verification — see SignUpService.buildUserPayload.
+        // New signups are flagged unverified, but requiredActions is
+        // deliberately NOT set while AWS SES is in sandbox mode — see
+        // SignUpService.buildUserPayload for why.
         assertThat(payload.get("emailVerified")).isEqualTo(false);
-        assertThat(payload.get("requiredActions")).isEqualTo(List.of("VERIFY_EMAIL"));
+        assertThat(payload).doesNotContainKey("requiredActions");
         @SuppressWarnings("unchecked") List<Map<String, Object>> credentials = (List<Map<String, Object>>) payload.get("credentials");
         assertThat(credentials).hasSize(1);
         assertThat(credentials.get(0).get("type")).isEqualTo("password");

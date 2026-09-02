@@ -201,7 +201,14 @@ public class SignUpService {
         payload.put("lastName", request.getLastName());
         payload.put("enabled", true);
         payload.put("emailVerified", false);
-        payload.put("requiredActions", List.of("VERIFY_EMAIL"));
+        // requiredActions intentionally NOT set to ["VERIFY_EMAIL"] right now —
+        // that's what makes Keycloak hard-block direct-grant login for unverified
+        // accounts, and AWS SES is still in sandbox mode (only delivers to
+        // pre-verified addresses), so real users would get locked out with no
+        // way to receive the verification email at all. The verification email
+        // still gets sent (see signup() -> emailVerificationNotificationService)
+        // so the emailVerified flag can catch up once SES production access is
+        // confirmed — re-add "requiredActions" here once that's verified.
         payload.put("credentials", List.of(buildCredentialPayload(request.getPassword())));
         return payload;
     }
