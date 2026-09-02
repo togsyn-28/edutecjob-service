@@ -145,6 +145,38 @@ public class KeycloakUtility {
         }
     }
 
+    public void sendVerificationEmail(String email) {
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("email must not be blank");
+        }
+
+        String maskedEmail = LogMaskingUtil.maskEmail(email);
+        String userId = findUserIdByEmail(email);
+
+        String actionsUrl = properties.getBaseUrl()
+                + "/admin/realms/" + properties.getTargetRealm()
+                + "/users/" + userId + "/execute-actions-email";
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(getAdminToken());
+        headers.setContentType(MediaType.APPLICATION_JSON);
+
+        HttpEntity<List<String>> entity = new HttpEntity<>(List.of("VERIFY_EMAIL"), headers);
+
+        try {
+            restTemplate.exchange(actionsUrl, HttpMethod.PUT, entity, Void.class);
+            log.info("Email verification action email triggered in Keycloak. email={}", maskedEmail);
+        } catch (org.springframework.web.client.ResourceAccessException ex) {
+            log.warn("Keycloak execute-actions-email timed out or was unreachable — cannot confirm " +
+                    "whether the verification email was actually sent. email={}. If this recurs, check " +
+                    "the realm's SMTP settings in the Keycloak admin console.", maskedEmail, ex);
+            throw new KeycloakException("Verification email dispatch timed out", ex);
+        } catch (RestClientException ex) {
+            log.error("Failed to trigger verification email. email={}", maskedEmail, ex);
+            throw new KeycloakException("Failed to trigger verification email", ex);
+        }
+    }
+
     private String findUserIdByEmail(String email) {
         String maskedEmail = LogMaskingUtil.maskEmail(email);
 

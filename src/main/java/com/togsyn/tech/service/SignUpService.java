@@ -40,6 +40,7 @@ public class SignUpService {
     private final CountryRepository countryRepository;
     private final WalletRepository walletRepository;
     private final RestTemplate restTemplate;
+    private final EmailVerificationNotificationService emailVerificationNotificationService;
     private static final String CREDENTIAL_TYPE_PASSWORD = "password";
     @Value("${keycloak.base-url}")
     private String keycloakBaseUrl;
@@ -76,6 +77,9 @@ public class SignUpService {
             walletRepository.save(wallet);
             log.info("Wallet created successfully for userId:{}", user.getId());
             log.info("User registered successfully. userId: {}", keycloakUserId);
+            // New signups only (see buildUserPayload) — existing accounts and
+            // Google-federated logins are untouched by this requirement.
+            emailVerificationNotificationService.triggerAsync(normalizedEmail);
         } catch (DataIntegrityViolationException dive) {
             compensateKeycloakUser(keycloakUserId);
             throw new UserAlreadyExistsException("Email already exists");
@@ -196,6 +200,8 @@ public class SignUpService {
         payload.put("firstName", request.getFirstName());
         payload.put("lastName", request.getLastName());
         payload.put("enabled", true);
+        payload.put("emailVerified", false);
+        payload.put("requiredActions", List.of("VERIFY_EMAIL"));
         payload.put("credentials", List.of(buildCredentialPayload(request.getPassword())));
         return payload;
     }

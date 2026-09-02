@@ -58,6 +58,8 @@ class SignUpServiceTest {
     private WalletRepository walletRepository;
     @Mock
     private RestTemplate restTemplate;
+    @Mock
+    private EmailVerificationNotificationService emailVerificationNotificationService;
     @InjectMocks
     private SignUpService signUpService;
     private SignupRequestDTO request;
@@ -124,6 +126,7 @@ class SignUpServiceTest {
         assertThat(wallet.getUserDetails()).isEqualTo(saved);
         verify(keycloakUtility, times(1)).getAdminToken();
         verify(restTemplate, never()).exchange(anyString(), eq(HttpMethod.DELETE), any(), eq(Void.class));
+        verify(emailVerificationNotificationService).triggerAsync("jane.doe@example.com");
     }
 
     @Test
@@ -146,6 +149,9 @@ class SignUpServiceTest {
         assertThat(payload.get("username")).isEqualTo("jane.doe@example.com");
         assertThat(payload.get("email")).isEqualTo("jane.doe@example.com");
         assertThat(payload.get("enabled")).isEqualTo(true);
+        // New signups only require verification — see SignUpService.buildUserPayload.
+        assertThat(payload.get("emailVerified")).isEqualTo(false);
+        assertThat(payload.get("requiredActions")).isEqualTo(List.of("VERIFY_EMAIL"));
         @SuppressWarnings("unchecked") List<Map<String, Object>> credentials = (List<Map<String, Object>>) payload.get("credentials");
         assertThat(credentials).hasSize(1);
         assertThat(credentials.get(0).get("type")).isEqualTo("password");

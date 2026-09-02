@@ -89,4 +89,18 @@ public class SignupController {
         return ResponseEntity.ok(Map.of("message",
                 "If an account exists for this email, a password reset link has been sent."));
     }
+
+    @PostMapping("/resend-verification-email")
+    public ResponseEntity<?> resendVerificationEmail(@Valid @RequestBody ForgotPasswordRequest request,
+                                                       HttpServletRequest httpRequest) {
+        String clientIp = ClientIpUtil.resolveClientIp(httpRequest);
+        logger.info("Received resend-verification-email request. ip={}", clientIp);
+
+        authService.resendVerificationEmail(request.getEmail(), clientIp);
+
+        // Same anti-enumeration reasoning as forgot-password: identical
+        // response regardless of whether the email was registered.
+        return ResponseEntity.ok(Map.of("message",
+                "If an account exists for this email, a verification link has been sent."));
+    }
 }

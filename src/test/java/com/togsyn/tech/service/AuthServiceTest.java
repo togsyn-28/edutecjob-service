@@ -19,6 +19,8 @@ class AuthServiceTest {
     @Mock
     private PasswordResetNotificationService passwordResetNotificationService;
     @Mock
+    private EmailVerificationNotificationService emailVerificationNotificationService;
+    @Mock
     private UserDetailsRepository userDetailsRepository;
     @Mock
     private RateLimitService rateLimitService;
@@ -26,7 +28,7 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(passwordResetNotificationService, userDetailsRepository, rateLimitService);
+        authService = new AuthService(passwordResetNotificationService, emailVerificationNotificationService, userDetailsRepository, rateLimitService);
     }
 
     @Test
@@ -53,6 +55,32 @@ class AuthServiceTest {
         when(userDetailsRepository.findByEmail("jane@example.com")).thenReturn(user);
         authService.sendResetPasswordEmail("jane@example.com", "1.2.3.4");
         verify(passwordResetNotificationService).triggerAsync("jane@example.com");
+    }
+
+    @Test
+    void resendVerificationEmail_ShouldThrowRateLimitExceeded_BeforeTouchingUserLookup() {
+        when(rateLimitService.tryConsume("jane@example.com", "1.2.3.4")).thenReturn(false);
+        assertThrows(RateLimitExceededException.class, () -> authService.resendVerificationEmail("jane@example.com", "1.2.3.4"));
+        verify(userDetailsRepository, never()).findByEmail(any());
+        verify(emailVerificationNotificationService, never()).triggerAsync(any());
+    }
+
+    @Test
+    void resendVerificationEmail_ShouldReturnSilently_WhenEmailNotRegistered() {
+        when(rateLimitService.tryConsume("missing@example.com", "1.2.3.4")).thenReturn(true);
+        when(userDetailsRepository.findByEmail("missing@example.com")).thenReturn(null);
+        assertDoesNotThrow(() -> authService.resendVerificationEmail("missing@example.com", "1.2.3.4"));
+        verify(emailVerificationNotificationService, never()).triggerAsync(any());
+    }
+
+    @Test
+    void resendVerificationEmail_ShouldDispatchAsyncVerification_WhenUserFound() {
+        UserDetails user = new UserDetails();
+        user.setEmail("jane@example.com");
+        when(rateLimitService.tryConsume("jane@example.com", "1.2.3.4")).thenReturn(true);
+        when(userDetailsRepository.findByEmail("jane@example.com")).thenReturn(user);
+        authService.resendVerificationEmail("jane@example.com", "1.2.3.4");
+        verify(emailVerificationNotificationService).triggerAsync("jane@example.com");
     }
 
     @Test

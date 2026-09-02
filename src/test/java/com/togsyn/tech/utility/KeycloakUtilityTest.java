@@ -161,4 +161,45 @@ class KeycloakUtilityTest {
         when(restTemplate.exchange(anyString(), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("update failed"));
         assertThrows(KeycloakException.class, () -> keycloakUtility.sendPasswordResetEmail("jane@example.com"));
     }
+    // ---------- sendVerificationEmail ----------
+
+    @Test
+    void sendVerificationEmail_ShouldThrow_WhenEmailIsNull() {
+        assertThrows(IllegalArgumentException.class, () -> keycloakUtility.sendVerificationEmail(null));
+    }
+
+    @Test
+    void sendVerificationEmail_ShouldThrow_WhenEmailIsBlank() {
+        assertThrows(IllegalArgumentException.class, () -> keycloakUtility.sendVerificationEmail("   "));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void sendVerificationEmail_ShouldSucceed_WhenUserFound() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
+        keycloakUtility.sendVerificationEmail("jane@example.com");
+        verify(restTemplate).exchange(contains("/users/user-1/execute-actions-email"), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void sendVerificationEmail_ShouldThrow_WhenNoUserFound() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{}, HttpStatus.OK));
+        assertThrows(KeycloakException.class, () -> keycloakUtility.sendVerificationEmail("missing@example.com"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void sendVerificationEmail_ShouldWrapException_WhenActionsEmailCallFails() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("update failed"));
+        assertThrows(KeycloakException.class, () -> keycloakUtility.sendVerificationEmail("jane@example.com"));
+    }
 }

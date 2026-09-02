@@ -164,4 +164,25 @@ class SignupControllerTest {
         doNothing().when(authService).sendResetPasswordEmail(anyString(), anyString());
         mockMvc.perform(post("/api/auth/forgot-password").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("If an account exists for this email, a password reset link has been sent."));
     }
+
+    @Test
+    void resendVerificationEmail_ShouldReturnGenericMessage_AndPassClientIpToService() throws Exception {
+        ForgotPasswordRequest request = new ForgotPasswordRequest();
+        request.setEmail("jane.doe@example.com");
+        doNothing().when(authService).resendVerificationEmail(anyString(), anyString());
+        mockMvc.perform(post("/api/auth/resend-verification-email").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("If an account exists for this email, a verification link has been sent."));
+        ArgumentCaptor<String> emailCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> ipCaptor = ArgumentCaptor.forClass(String.class);
+        verify(authService, times(1)).resendVerificationEmail(emailCaptor.capture(), ipCaptor.capture());
+        assertThat(emailCaptor.getValue()).isEqualTo("jane.doe@example.com");
+        assertThat(ipCaptor.getValue()).isNotNull();
+    }
+
+    @Test
+    void resendVerificationEmail_ShouldReturnSameGenericMessage_WhenEmailDoesNotExist() throws Exception {
+        ForgotPasswordRequest request = new ForgotPasswordRequest();
+        request.setEmail("unknown@example.com");
+        doNothing().when(authService).resendVerificationEmail(anyString(), anyString());
+        mockMvc.perform(post("/api/auth/resend-verification-email").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("If an account exists for this email, a verification link has been sent."));
+    }
 }
