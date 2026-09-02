@@ -100,7 +100,7 @@ public class CandidateMatchingService {
         return response;
     }
 
-    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, Long categoryId, Long minSalary, Long maxSalary, int page, int size) {
+    public List<Map<String, Object>> getMatchingCandidates(String userId, Long jobId, List<String> skills, List<String> locations, String experienceRange, String profileUpdated, Long noticePeriodId, Long categoryId, Long minSalary, Long maxSalary, List<String> employmentTypes, int page, int size) {
         log.info("Matching candidates search :: caller={} jobId={} categoryId={} page={} size={}", userId, jobId, categoryId, page, size);
         List<String> expandedSkills = expandSkillGroups(skills);
         final Integer filterMinExperience;
@@ -145,6 +145,7 @@ public class CandidateMatchingService {
             List<JobSeekerDynamicData> dynamicData = jobSeekerDynamicDataRepository.findByUserId(profile.getUserDetails().getUserId());
             log.debug("Dynamic data count :: userId={} count={}", profile.getUserDetails().getUserId(), dynamicData.size());
             List<String> skillNames = new ArrayList<>();
+            List<String> preferredJobTypes = new ArrayList<>();
             Long candidateNoticePeriodId = null;
             Long candidateExpectedSalary = null;
             for (JobSeekerDynamicData data : dynamicData) {
@@ -171,6 +172,17 @@ public class CandidateMatchingService {
                         }
                     }
                 }
+                if ("preferredJobType".equalsIgnoreCase(data.getFieldKey())) {
+                    String value = data.getFieldValue();
+                    if (value != null && !value.isBlank()) {
+                        for (String type : value.replace("[", "").replace("]", "").split(",")) {
+                            String trimmed = type.trim();
+                            if (!trimmed.isEmpty()) {
+                                preferredJobTypes.add(trimmed);
+                            }
+                        }
+                    }
+                }
             }
             candidate.put("currentLocation", profile.getCurrentLocation());
             candidate.put("specialization", profile.getSpecialization());
@@ -181,6 +193,7 @@ public class CandidateMatchingService {
             candidate.put("noticePeriodId", candidateNoticePeriodId);
             candidate.put("expectedSalary", candidateExpectedSalary);
             candidate.put("skills", skillNames);
+            candidate.put("preferredJobTypes", preferredJobTypes);
             boolean applied = jobApplicationRepository.existsByJobSeekerProfile_UserDetails_UserIdAndJob_CreatedByUserId(profile.getUserDetails().getUserId(), userId);
             candidate.put("applied", applied);
             return candidate;
@@ -228,6 +241,13 @@ public class CandidateMatchingService {
                 return false;
             }
             return true;
+        }).filter(candidate -> {
+            if (employmentTypes == null || employmentTypes.isEmpty()) {
+                return true;
+            }
+            @SuppressWarnings("unchecked")
+            List<String> candidateTypes = (List<String>) candidate.get("preferredJobTypes");
+            return candidateTypes.stream().anyMatch(type -> employmentTypes.stream().anyMatch(requested -> requested != null && type.equalsIgnoreCase(requested)));
         }).sorted(Comparator.comparing((Map<String, Object> candidate) -> (LocalDateTime) candidate.get("profileUpdatedAt"), Comparator.nullsLast(Comparator.naturalOrder())).reversed()).toList();
         log.debug("Matching candidates resolved :: caller={} resultCount={}", userId, result.size());
         return result;

@@ -232,6 +232,7 @@ public class CategoryFieldController {
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) Long minSalary,
             @RequestParam(required = false) Long maxSalary,
+            @RequestParam(required = false) List<String> employmentType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @AuthenticationPrincipal Jwt jwt) {
@@ -244,7 +245,7 @@ public class CategoryFieldController {
 
         List<Map<String, Object>> result = candidateMatchingService.getMatchingCandidates(
                 callerUserId, jobId, skills, locations, experienceRange,
-                profileUpdated, noticePeriodId, categoryId, minSalary, maxSalary, page, size);
+                profileUpdated, noticePeriodId, categoryId, minSalary, maxSalary, employmentType, page, size);
 
         log.debug("Matching-candidates resolved :: caller={} resultCount={}", callerUserId, result.size());
 

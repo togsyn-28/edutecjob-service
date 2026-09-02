@@ -2,6 +2,7 @@ package com.togsyn.tech.dto;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import lombok.Data;
 
@@ -18,7 +19,7 @@ public class JobSearchResponseDTO {
     private BigDecimal maxSalary;
     private Integer minExperience;
     private Integer maxExperience;
-    private String employmentType;
+    private List<String> employmentType;
     private LocalDateTime createdAt;
     private String workMode;
     private String source;

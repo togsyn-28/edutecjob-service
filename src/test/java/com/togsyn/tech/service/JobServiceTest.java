@@ -104,6 +104,20 @@ class JobServiceTest {
     }
 
     @Test
+    void saveJobDto_ShouldJoinMultipleEmploymentTypes_IntoCommaSeparatedColumn() {
+        JobDTO dto = new JobDTO();
+        dto.setTitle("Backend Engineer");
+        dto.setCategoryId(1L);
+        dto.setCompanyId(2L);
+        dto.setEmploymentType(List.of("Full Time", "Part Time"));
+        when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
+        service.saveJob(dto, RECRUITER_ID);
+        ArgumentCaptor<Job> captor = ArgumentCaptor.forClass(Job.class);
+        verify(jobRepository).save(captor.capture());
+        assertThat(captor.getValue().getEmploymentType()).isEqualTo("Full Time,Part Time");
+    }
+
+    @Test
     void saveJobDto_ShouldUpdateExistingJob_WhenCallerOwnsIt() {
         JobDTO dto = new JobDTO();
         dto.setId(5L);
@@ -380,6 +394,29 @@ class JobServiceTest {
         when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
         List<JobSearchResponseDTO> result = service.getAllJobs(null, null, null, null, null, "LAST_7_DAYS", null, null, null, null, 0, 10);
         assertThat(result).isEmpty();
+    }
+
+    @Test
+    void getAllJobs_ShouldMatchJob_WhenAnyOfItsOwnMultipleEmploymentTypesMatchesRequested() {
+        // A job posted with multiple employment types ("Full Time,Contract")
+        // must match a search for just one of those, not require an exact
+        // full-string match against the whole comma-joined column.
+        Job multiType = new Job();
+        multiType.setId(1L);
+        multiType.setTitle("Flexible Job");
+        multiType.setEmploymentType("Full Time,Contract");
+        multiType.setCreatedAt(LocalDateTime.now());
+        Job partTimeOnly = new Job();
+        partTimeOnly.setId(2L);
+        partTimeOnly.setTitle("PT Job");
+        partTimeOnly.setEmploymentType("Part Time");
+        partTimeOnly.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(multiType, partTimeOnly));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, List.of("Contract"), null, null, null, null, null, null, null, 0, 10);
+        assertThat(result).extracting(JobSearchResponseDTO::getJobId).containsExactly("1");
+        assertThat(result.get(0).getEmploymentType()).containsExactly("Full Time", "Contract");
     }
 
     @Test

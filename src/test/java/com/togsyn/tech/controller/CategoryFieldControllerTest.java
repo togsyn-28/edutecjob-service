@@ -128,7 +128,7 @@ class CategoryFieldControllerTest {
         dto.setTitle("Backend Engineer");
         dto.setCategoryId(1L);
         dto.setCompanyId(2L);
-        dto.setEmploymentType("FULL_TIME");
+        dto.setEmploymentType(List.of("FULL_TIME"));
         dto.setWorkMode("REMOTE");
         dto.setOpenings(3);
         when(jobService.saveJob(any(JobDTO.class), eq(CALLER_ID))).thenReturn(99L);
@@ -143,7 +143,7 @@ class CategoryFieldControllerTest {
         dto.setTitle("Backend Engineer");
         dto.setCategoryId(1L);
         dto.setCompanyId(2L);
-        dto.setEmploymentType("FULL_TIME");
+        dto.setEmploymentType(List.of("FULL_TIME"));
         doThrow(new UnauthorizedAccessException("Caller does not own this job")).when(jobService).saveJob(any(JobDTO.class), eq(CALLER_ID));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/category-fields/job").contentType("application/json").content(objectMapper.writeValueAsString(dto))));
     }
@@ -205,22 +205,29 @@ class CategoryFieldControllerTest {
     @Test
     void getMatchingCandidates_ShouldReturnList_WithQueryParams() throws Exception {
         stubJwtSubject();
-        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), eq(5L), anyList(), anyList(), eq("2-5"), eq("LAST_7_DAYS"), eq(3L), isNull(), isNull(), isNull(), eq(0), eq(10))).thenReturn(List.of(Map.of("id", 1L)));
+        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), eq(5L), anyList(), anyList(), eq("2-5"), eq("LAST_7_DAYS"), eq(3L), isNull(), isNull(), isNull(), isNull(), eq(0), eq(10))).thenReturn(List.of(Map.of("id", 1L)));
         mockMvc.perform(get("/category-fields/matching-candidates").param("jobId", "5").param("skills", "Java", "Spring").param("locations", "Hyderabad").param("experienceRange", "2-5").param("profileUpdated", "LAST_7_DAYS").param("noticePeriodId", "3").param("page", "0").param("size", "10")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test
     void getMatchingCandidates_ShouldUseDefaultPaging_WhenNotProvided() throws Exception {
         stubJwtSubject();
-        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), eq(10))).thenReturn(List.of());
+        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), eq(10))).thenReturn(List.of());
         mockMvc.perform(get("/category-fields/matching-candidates")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
     void getMatchingCandidates_ShouldPassSalaryRange_WhenProvided() throws Exception {
         stubJwtSubject();
-        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(30000L), eq(60000L), eq(0), eq(10))).thenReturn(List.of(Map.of("id", 1L)));
+        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(30000L), eq(60000L), isNull(), eq(0), eq(10))).thenReturn(List.of(Map.of("id", 1L)));
         mockMvc.perform(get("/category-fields/matching-candidates").param("minSalary", "30000").param("maxSalary", "60000")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void getMatchingCandidates_ShouldPassEmploymentType_WhenProvided() throws Exception {
+        stubJwtSubject();
+        when(candidateMatchingService.getMatchingCandidates(eq(CALLER_ID), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(List.of("FULL_TIME", "CONTRACT")), eq(0), eq(10))).thenReturn(List.of(Map.of("id", 1L)));
+        mockMvc.perform(get("/category-fields/matching-candidates").param("employmentType", "FULL_TIME", "CONTRACT")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 
     @Test

@@ -92,7 +92,7 @@ public class JobService {
         job.setTitle(dto.getTitle());
         job.setCategoryId(dto.getCategoryId());
         job.setCompanyId(dto.getCompanyId());
-        job.setEmploymentType(dto.getEmploymentType());
+        job.setEmploymentType(dto.getEmploymentType() != null ? String.join(",", dto.getEmploymentType()) : null);
         job.setWorkMode(dto.getWorkMode());
         job.setLocation(dto.getLocation());
         job.setMinExperience(dto.getMinExperience());
@@ -233,7 +233,7 @@ public class JobService {
         result.addAll(adzunaJobs);
         log.debug("Adzuna jobs merged :: count={}", adzunaJobs.size());
         // Search Filters
-        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId())).filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && job.getLocation() != null && job.getLocation().toLowerCase().contains(requested.toLowerCase()))).filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && employmentType.stream().anyMatch(requested -> requested != null && job.getEmploymentType().equalsIgnoreCase(requested))))
+        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId())).filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && job.getLocation() != null && job.getLocation().toLowerCase().contains(requested.toLowerCase()))).filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && job.getEmploymentType().stream().anyMatch(jobType -> employmentType.stream().anyMatch(requested -> requested != null && jobType.equalsIgnoreCase(requested)))))
                 /*
                  * Skill and experience data only exists for EduTecJob's own
                  * postings, not for jobs pulled in from Adzuna. So external
@@ -324,12 +324,22 @@ public class JobService {
         dto.setMinExperience(job.getMinExperience());
         dto.setMaxExperience(job.getMaxExperience());
         dto.setMaxSalary(job.getMaxSalary());
-        dto.setEmploymentType(job.getEmploymentType());
+        dto.setEmploymentType(splitEmploymentTypes(job.getEmploymentType()));
         dto.setWorkMode(job.getWorkMode());
         dto.setCreatedAt(job.getCreatedAt());
         dto.setSource("EDUTECJOB");
         dto.setExternalJob(false);
         return dto;
+    }
+
+    // Job.employmentType is stored as a comma-joined string (e.g. "Full
+    // Time,Part Time") in a single column — this is the read-side inverse
+    // of the String.join(",", ...) done when saving.
+    private List<String> splitEmploymentTypes(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
     @Transactional

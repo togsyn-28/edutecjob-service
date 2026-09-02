@@ -84,7 +84,7 @@ public class AdzunaService {
         dto.setDescription(job.getDescription());
         dto.setMinSalary(job.getSalaryMin() != null ? BigDecimal.valueOf(job.getSalaryMin()) : null);
         dto.setMaxSalary(job.getSalaryMax() != null ? BigDecimal.valueOf(job.getSalaryMax()) : null);
-        dto.setEmploymentType(job.getContractTime());
+        dto.setEmploymentType(job.getContractTime() != null && !job.getContractTime().isBlank() ? List.of(job.getContractTime()) : List.of());
         dto.setApplyUrl(job.getRedirectUrl());
         dto.setSource("ADZUNA");
         dto.setExternalJob(true);
