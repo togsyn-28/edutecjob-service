@@ -298,6 +298,21 @@ public class CategoryFieldController {
         return ResponseEntity.ok(Map.of("message", "Job Deactivated Successfully"));
     }
 
+    @DeleteMapping("/job/{jobId}")
+    public ResponseEntity<?> deleteJob(
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+        log.info("Job deletion requested :: caller={} jobId={}", callerUserId, jobId);
+
+        jobService.deleteJob(jobId, callerUserId);
+
+        log.info("Job deleted successfully :: caller={} jobId={}", callerUserId, jobId);
+
+        return ResponseEntity.ok(Map.of("message", "Job Deleted Successfully"));
+    }
+
     @PutMapping("/profile/status")
     public ResponseEntity<?> updateProfileStatus(
             @Valid @RequestBody ProfileStatusDTO dto,

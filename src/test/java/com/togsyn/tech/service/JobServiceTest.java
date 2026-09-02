@@ -13,6 +13,7 @@ import com.togsyn.tech.entity.SubSkill;
 import com.togsyn.tech.exception.JobNotFoundException;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.repo.CompanyRepository;
+import com.togsyn.tech.repo.JobApplicationRepository;
 import com.togsyn.tech.repo.JobDynamicRequirementRepository;
 import com.togsyn.tech.repo.JobRepository;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
@@ -61,12 +62,14 @@ class JobServiceTest {
     private SavedJobRepository savedJobRepository;
     @Mock
     private DynamicFieldResolverService dynamicFieldResolverService;
+    @Mock
+    private JobApplicationRepository jobApplicationRepository;
     private JobService service;
     private static final String RECRUITER_ID = "recruiter-1";
 
     @BeforeEach
     void setUp() {
-        service = new JobService(jobRepository, jobDynamicRequirementRepository, jobSeekerProfileRepository, skillRepository, adzunaService, companyRepository, subSkillRepository, savedJobRepository, dynamicFieldResolverService);
+        service = new JobService(jobRepository, jobDynamicRequirementRepository, jobSeekerProfileRepository, skillRepository, adzunaService, companyRepository, subSkillRepository, savedJobRepository, dynamicFieldResolverService, jobApplicationRepository);
         ReflectionTestUtils.setField(service, "jobRepository", jobRepository);
         ReflectionTestUtils.setField(service, "jobDynamicRequirementRepository", jobDynamicRequirementRepository);
         ReflectionTestUtils.setField(service, "jobSeekerProfileRepository", jobSeekerProfileRepository);
@@ -76,6 +79,7 @@ class JobServiceTest {
         ReflectionTestUtils.setField(service, "subSkillRepository", subSkillRepository);
         ReflectionTestUtils.setField(service, "savedJobRepository", savedJobRepository);
         ReflectionTestUtils.setField(service, "dynamicFieldResolverService", dynamicFieldResolverService);
+        ReflectionTestUtils.setField(service, "jobApplicationRepository", jobApplicationRepository);
     }
 
     private SubSkill buildSubSkill(Long id, String name) {
@@ -224,6 +228,35 @@ class JobServiceTest {
         job.setCreatedByUserId("someone-else");
         when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
         assertThrows(UnauthorizedAccessException.class, () -> service.deactivateJob(5L, RECRUITER_ID));
+    }
+    // ---------- deleteJob ----------
+
+    @Test
+    void deleteJob_ShouldCascadeDeleteDynamicRequirementsAndApplications_WhenCallerOwnsJob() {
+        Job job = new Job();
+        job.setId(5L);
+        job.setCreatedByUserId(RECRUITER_ID);
+        when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
+        service.deleteJob(5L, RECRUITER_ID);
+        verify(jobDynamicRequirementRepository).deleteByJobId(5L);
+        verify(jobApplicationRepository).deleteByJob_Id(5L);
+        verify(jobRepository).delete(job);
+    }
+
+    @Test
+    void deleteJob_ShouldThrowUnauthorizedAccessException_WhenCallerDoesNotOwnJob() {
+        Job job = new Job();
+        job.setId(5L);
+        job.setCreatedByUserId("someone-else");
+        when(jobRepository.findById(5L)).thenReturn(Optional.of(job));
+        assertThrows(UnauthorizedAccessException.class, () -> service.deleteJob(5L, RECRUITER_ID));
+        verify(jobRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteJob_ShouldThrowJobNotFoundException_WhenJobDoesNotExist() {
+        when(jobRepository.findById(5L)).thenReturn(Optional.empty());
+        assertThrows(JobNotFoundException.class, () -> service.deleteJob(5L, RECRUITER_ID));
     }
     // ---------- getAllJobs (filters + pagination) ----------
 

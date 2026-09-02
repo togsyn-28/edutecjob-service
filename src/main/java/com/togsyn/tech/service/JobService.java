@@ -13,6 +13,7 @@ import com.togsyn.tech.entity.Skill;
 import com.togsyn.tech.exception.JobNotFoundException;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.repo.CompanyRepository;
+import com.togsyn.tech.repo.JobApplicationRepository;
 import com.togsyn.tech.repo.JobDynamicRequirementRepository;
 import com.togsyn.tech.repo.JobRepository;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
@@ -47,6 +48,7 @@ public class JobService {
     private final SubSkillRepository subSkillRepository;
     private final SavedJobRepository savedJobRepository;
     private final DynamicFieldResolverService dynamicFieldResolverService;
+    private final JobApplicationRepository jobApplicationRepository;
 
     @Transactional
     public void saveJobDynamicRequirements(JobDynamicRequirementDTO dto, String callerUserId) {
@@ -178,6 +180,23 @@ public class JobService {
         job.setActive(false);
         jobRepository.save(job);
         log.info("Job deactivated successfully :: caller={} jobId={}", callerUserId, jobId);
+    }
+
+    @Transactional
+    public void deleteJob(Long jobId, String callerUserId) {
+        log.info("Deleting job :: caller={} jobId={}", callerUserId, jobId);
+        Job job = jobRepository.findById(jobId).orElseThrow(() -> {
+            log.warn("Job not found for deletion :: caller={} jobId={}", callerUserId, jobId);
+            return new JobNotFoundException("Job not found: " + jobId);
+        });
+        if (!job.getCreatedByUserId().equals(callerUserId)) {
+            log.warn("Blocked IDOR attempt on job delete :: caller={} job={} owner={}", callerUserId, jobId, job.getCreatedByUserId());
+            throw new UnauthorizedAccessException("Caller does not own this job");
+        }
+        jobDynamicRequirementRepository.deleteByJobId(jobId);
+        jobApplicationRepository.deleteByJob_Id(jobId);
+        jobRepository.delete(job);
+        log.info("Job deleted successfully :: caller={} jobId={}", callerUserId, jobId);
     }
 
     public List<JobSearchResponseDTO> getAllJobs(String searchText, List<String> locations, List<String> employmentType, List<String> skills, String experienceRange, String postedDate, String salaryRange, List<String> workMode, Long categoryId, String userId, int page, int size) {

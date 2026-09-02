@@ -268,6 +268,13 @@ class CategoryFieldControllerTest {
     }
 
     @Test
+    void deleteJob_ShouldReturnOk() throws Exception {
+        stubJwtSubject();
+        doNothing().when(jobService).deleteJob(1L, CALLER_ID);
+        mockMvc.perform(delete("/category-fields/job/1")).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Job Deleted Successfully"));
+    }
+
+    @Test
     void updateProfileStatus_ShouldReturnOk() throws Exception {
         stubJwtSubject();
         ProfileStatusDTO dto = new ProfileStatusDTO();
