@@ -160,7 +160,15 @@ public class WalletService {
         Wallet wallet = getOrCreateWallet(userId);
         String currency = wallet.getCurrencyCode();
         BigDecimal minimum = viewPricingCalculator.getMinimumRechargeAmount(currency);
-        return Map.of("currencyCode", currency, "minimumAmount", minimum);
+        // domesticEquivalent* lets the frontend show "(~ Rs.10)" alongside the
+        // minimum for non-INR currencies, since a bare number in a weak
+        // currency (e.g. 15,000 VND) is meaningless without that context.
+        return Map.of(
+                "currencyCode", currency,
+                "minimumAmount", minimum,
+                "domesticEquivalentAmount", viewPricingCalculator.getDomesticEquivalentAmount(),
+                "domesticCurrencyCode", viewPricingCalculator.getDomesticCurrencyCode()
+        );
     }
 
     @Transactional

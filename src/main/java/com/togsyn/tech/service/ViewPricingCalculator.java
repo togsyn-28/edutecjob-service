@@ -87,4 +87,18 @@ public class ViewPricingCalculator {
         BigDecimal rounded = unlockCost.setScale(0, RoundingMode.CEILING);
         return rounded.max(BigDecimal.ONE);
     }
+
+    /**
+     * The domestic (INR) amount that a foreign currency's minimum recharge
+     * is priced to be equivalent to — lets the frontend show e.g. "15,000
+     * VND (~ Rs.10)" instead of a bare number that's meaningless without
+     * context for very weak currencies.
+     */
+    public BigDecimal getDomesticEquivalentAmount() {
+        return pricingProperties.getDomesticToDomesticAmount();
+    }
+
+    public String getDomesticCurrencyCode() {
+        return "INR";
+    }
 }

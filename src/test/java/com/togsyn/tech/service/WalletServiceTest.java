@@ -260,6 +260,8 @@ class WalletServiceTest {
 
         assertThat(result.get("currencyCode")).isEqualTo("USD");
         assertThat((BigDecimal) result.get("minimumAmount")).isEqualByComparingTo(BigDecimal.ONE);
+        assertThat(result.get("domesticCurrencyCode")).isEqualTo("INR");
+        assertThat((BigDecimal) result.get("domesticEquivalentAmount")).isEqualByComparingTo(BigDecimal.TEN);
     }
 
     @Test
@@ -271,6 +273,8 @@ class WalletServiceTest {
 
         assertThat(result.get("currencyCode")).isEqualTo("INR");
         assertThat((BigDecimal) result.get("minimumAmount")).isEqualByComparingTo(BigDecimal.TEN);
+        assertThat(result.get("domesticCurrencyCode")).isEqualTo("INR");
+        assertThat((BigDecimal) result.get("domesticEquivalentAmount")).isEqualByComparingTo(BigDecimal.TEN);
     }
 
     @Test
