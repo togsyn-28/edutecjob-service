@@ -94,9 +94,9 @@ public class JobService {
         job.setTitle(dto.getTitle());
         job.setCategoryId(dto.getCategoryId());
         job.setCompanyId(dto.getCompanyId());
-        job.setEmploymentType(dto.getEmploymentType() != null ? String.join(",", dto.getEmploymentType()) : null);
+        job.setEmploymentType(dto.getEmploymentType() != null ? String.join(CSV_DELIMITER, dto.getEmploymentType()) : null);
         job.setWorkMode(dto.getWorkMode());
-        job.setLocation(dto.getLocation() != null ? String.join(",", dto.getLocation()) : null);
+        job.setLocation(dto.getLocation() != null ? String.join(CSV_DELIMITER, dto.getLocation()) : null);
         job.setMinExperience(dto.getMinExperience());
         job.setMaxExperience(dto.getMaxExperience());
         job.setMinSalary(dto.getMinSalary());
@@ -351,14 +351,19 @@ public class JobService {
         return dto;
     }
 
-    // Job.employmentType and Job.location are each stored as a comma-joined
-    // string (e.g. "Full Time,Part Time") in a single column — this is the
-    // read-side inverse of the String.join(",", ...) done when saving.
+    // Job.employmentType and Job.location are each stored as a delimiter-joined
+    // string (e.g. "Full Time;Part Time") in a single column — this is the
+    // read-side inverse of the String.join(CSV_DELIMITER, ...) done when saving.
+    // Uses ";" rather than "," because location values are themselves
+    // comma-joined city display strings ("Hyderabad, Telangana, India") —
+    // joining/splitting those on "," would corrupt them into separate entries.
+    private static final String CSV_DELIMITER = ";";
+
     private List<String> splitCsv(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
-        return Arrays.stream(raw.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        return Arrays.stream(raw.split(CSV_DELIMITER)).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
     @Transactional

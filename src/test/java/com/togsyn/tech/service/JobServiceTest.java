@@ -108,7 +108,7 @@ class JobServiceTest {
     }
 
     @Test
-    void saveJobDto_ShouldJoinMultipleEmploymentTypes_IntoCommaSeparatedColumn() {
+    void saveJobDto_ShouldJoinMultipleEmploymentTypes_IntoSemicolonSeparatedColumn() {
         JobDTO dto = new JobDTO();
         dto.setTitle("Backend Engineer");
         dto.setCategoryId(1L);
@@ -118,22 +118,25 @@ class JobServiceTest {
         service.saveJob(dto, RECRUITER_ID);
         ArgumentCaptor<Job> captor = ArgumentCaptor.forClass(Job.class);
         verify(jobRepository).save(captor.capture());
-        assertThat(captor.getValue().getEmploymentType()).isEqualTo("Full Time,Part Time");
+        assertThat(captor.getValue().getEmploymentType()).isEqualTo("Full Time;Part Time");
     }
 
     @Test
-    void saveJobDto_ShouldJoinMultipleLocations_IntoCommaSeparatedColumn() {
+    void saveJobDto_ShouldJoinMultipleLocations_IntoSemicolonSeparatedColumn() {
+        // Uses comma-containing city display strings deliberately — this is
+        // exactly the case that broke when "," was used as the join
+        // delimiter (VULN: location values collided with the delimiter).
         JobDTO dto = new JobDTO();
         dto.setTitle("Backend Engineer");
         dto.setCategoryId(1L);
         dto.setCompanyId(2L);
         dto.setEmploymentType(List.of("Full Time"));
-        dto.setLocation(List.of("Hyderabad", "Bangalore", "Remote"));
+        dto.setLocation(List.of("Hyderabad, Telangana, India", "Bangalore, Karnataka, India", "Remote"));
         when(jobRepository.save(any(Job.class))).thenAnswer(inv -> inv.getArgument(0));
         service.saveJob(dto, RECRUITER_ID);
         ArgumentCaptor<Job> captor = ArgumentCaptor.forClass(Job.class);
         verify(jobRepository).save(captor.capture());
-        assertThat(captor.getValue().getLocation()).isEqualTo("Hyderabad,Bangalore,Remote");
+        assertThat(captor.getValue().getLocation()).isEqualTo("Hyderabad, Telangana, India;Bangalore, Karnataka, India;Remote");
     }
 
     @Test
@@ -446,13 +449,13 @@ class JobServiceTest {
 
     @Test
     void getAllJobs_ShouldMatchJob_WhenAnyOfItsOwnMultipleEmploymentTypesMatchesRequested() {
-        // A job posted with multiple employment types ("Full Time,Contract")
+        // A job posted with multiple employment types ("Full Time;Contract")
         // must match a search for just one of those, not require an exact
-        // full-string match against the whole comma-joined column.
+        // full-string match against the whole semicolon-joined column.
         Job multiType = new Job();
         multiType.setId(1L);
         multiType.setTitle("Flexible Job");
-        multiType.setEmploymentType("Full Time,Contract");
+        multiType.setEmploymentType("Full Time;Contract");
         multiType.setCreatedAt(LocalDateTime.now());
         Job partTimeOnly = new Job();
         partTimeOnly.setId(2L);
@@ -529,13 +532,16 @@ class JobServiceTest {
 
     @Test
     void getAllJobs_ShouldMatchJob_WhenAnyOfItsOwnMultipleLocationsMatchesRequested() {
-        // A job posted for multiple locations ("Hyderabad,Bangalore") must
-        // match a search for just one of those, not require an exact
-        // full-string match against the whole comma-joined column.
+        // A job posted for multiple locations ("Hyderabad, Telangana, India;
+        // Bangalore, Karnataka, India") must match a search for just one of
+        // those, not require an exact full-string match against the whole
+        // semicolon-joined column. Uses comma-containing city display
+        // strings deliberately, since that's exactly what broke with "," as
+        // the join delimiter.
         Job multiLocation = new Job();
         multiLocation.setId(1L);
         multiLocation.setTitle("Multi-city Job");
-        multiLocation.setLocation("Hyderabad,Bangalore");
+        multiLocation.setLocation("Hyderabad, Telangana, India;Bangalore, Karnataka, India");
         multiLocation.setCreatedAt(LocalDateTime.now());
         Job mumbaiOnly = new Job();
         mumbaiOnly.setId(2L);
@@ -547,7 +553,7 @@ class JobServiceTest {
         when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
         List<JobSearchResponseDTO> result = service.getAllJobs(null, List.of("Bangalore"), null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).extracting(JobSearchResponseDTO::getJobId).containsExactly("1");
-        assertThat(result.get(0).getLocation()).containsExactly("Hyderabad", "Bangalore");
+        assertThat(result.get(0).getLocation()).containsExactly("Hyderabad, Telangana, India", "Bangalore, Karnataka, India");
     }
 
     @Test
