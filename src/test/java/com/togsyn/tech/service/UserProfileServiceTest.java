@@ -267,6 +267,20 @@ class UserProfileServiceTest {
         assertThat(user.getActive()).isFalse();
         verify(userDetailsRepository).save(user);
     }
+
+    // Regression: email has a DB-level unique constraint. Without freeing it
+    // on delete, the original address is squatted forever and re-signup
+    // with that same email throws UserAlreadyExistsException indefinitely,
+    // even though the account is gone from both the app DB and Keycloak.
+    @Test
+    void deleteAccount_ShouldMutateEmail_SoItCanBeReusedOnResignup() {
+        UserDetails user = buildUser(1L, "u1");
+        String originalEmail = user.getEmail();
+        when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
+        userProfileService.deleteAccount("u1");
+        assertThat(user.getEmail()).isNotEqualTo(originalEmail);
+        assertThat(user.getEmail()).contains(originalEmail).contains("u1");
+    }
     // ================= saveUserProfile — full orchestration =================
 
     @Test

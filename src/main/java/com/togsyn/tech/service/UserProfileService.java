@@ -331,6 +331,14 @@ public class UserProfileService {
         }
         user.setDeleted(true);
         user.setActive(false);
+        // email has a DB-level unique constraint -- without freeing it here,
+        // a deleted account permanently squats on its email address and
+        // blocks anyone (including the original owner) from ever signing up
+        // again with it. userId is the Keycloak UUID, so this is always
+        // unique and never collides with a future deletion of this same row.
+        if (user.getEmail() != null) {
+            user.setEmail("deleted-" + userId + "-" + user.getEmail());
+        }
         userDetailsRepository.save(user);
         try {
             keycloakService.deleteUserFromKeycloak(userId);
