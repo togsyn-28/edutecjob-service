@@ -145,9 +145,18 @@ public class UserQueryService {
         }
         logger.info("Effective subskill intersection :: callerUserId={} ids={}", callerUserId, effectiveSubSkillIds);
         final List<Long> subSkillIdsForSpec = effectiveSubSkillIds;
+        // BUG FIX: this must match against role.roleCode (the stable
+        // "role_teacher"/"role_student" identifier), not role.roleName --
+        // roleName is a display label (e.g. "Trainer"/"Trainee") that's free
+        // to change independently, and this query silently returned zero
+        // results for everyone once roleName stopped being the literal word
+        // "Teacher"/"Student".
+        final String oppositeRoleCode = Constants.ROLE_STUDENT.equalsIgnoreCase(oppositeRole)
+                ? Constants.ROLE_CODE_STUDENT
+                : Constants.ROLE_CODE_TEACHER;
         Specification<UserDetails> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            predicates.add(cb.equal(cb.lower(root.join("userRoles").join("role").get("roleName")), oppositeRole.toLowerCase()));
+            predicates.add(cb.equal(cb.lower(root.join("userRoles").join("role").get("roleCode")), oppositeRoleCode.toLowerCase()));
             Join<UserDetails, ?> profileJoin = null;
             if (Constants.ROLE_STUDENT.equalsIgnoreCase(oppositeRole)) {
                 predicates.add(cb.isNotNull(root.get("studentProfile")));
@@ -177,7 +186,16 @@ public class UserQueryService {
                 predicates.add(cb.equal(cb.lower(profileJoin.get("gender")), filters.get("gender").toLowerCase()));
             }
             if (filters.containsKey("mode") && !filters.get("mode").isBlank() && profileJoin != null) {
-                predicates.add(cb.equal(cb.lower(profileJoin.get("mode")), filters.get("mode").toLowerCase()));
+                String modeFilter = filters.get("mode").toLowerCase();
+                // "Both" means the searcher is fine with either online or
+                // offline — it's an OR over the two, not a requirement that
+                // the candidate's own mode field literally equal "both".
+                // So it broadens the search (no mode restriction at all)
+                // rather than narrowing it to only candidates who marked
+                // themselves as doing both.
+                if (!"both".equals(modeFilter)) {
+                    predicates.add(cb.equal(cb.lower(profileJoin.get("mode")), modeFilter));
+                }
             }
             if (subSkillIdsForSpec.isEmpty()) {
                 predicates.add(cb.disjunction());
@@ -210,6 +228,19 @@ public class UserQueryService {
         Page<UserDetails> users = userDetailsRepository.findAll(spec, pageable);
         Page<UserDetailsDTO> dtoPage = users.map(this::mapToUserDTO);
         enrichAddressNames(dtoPage.getContent());
+        // SECURITY: mapToUserDTO() is shared with the legitimate "view my own
+        // profile" path (getUserByUserId), where returning email/phone/wallet
+        // is correct. This is a search over OTHER users' profiles, so those
+        // fields must never leave the server here -- contact details are only
+        // meant to be reachable through the paid Contact Unlock flow, and
+        // wallet balance is nobody else's business regardless. Previously
+        // this endpoint returned all three to any authenticated caller, for
+        // any role, with no unlock required.
+        dtoPage.getContent().forEach(dto -> {
+            dto.setEmail(null);
+            dto.setPhone(null);
+            dto.setWallet(null);
+        });
         return dtoPage;
     }
 
@@ -260,7 +291,10 @@ public class UserQueryService {
         }
         if (user.getProfilePhoto() != null && !user.getProfilePhoto().isBlank()) {
             if (user.getProfilePhoto().startsWith(Constants.PROFILE_PHOTO_S3_PREFIX)) {
-                dto.setProfilePhoto(s3Service.generatePublicLink(user.getProfilePhoto()));
+                // The bucket blocks public unsigned reads (default S3
+                // behavior), so a plain generatePublicLink() URL always
+                // 403s -- must be presigned, same as resumes elsewhere.
+                dto.setProfilePhoto(s3Service.generatePresignedUrl(user.getProfilePhoto()));
             } else {
                 dto.setProfilePhoto(user.getProfilePhoto());
             }

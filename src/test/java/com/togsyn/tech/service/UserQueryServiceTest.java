@@ -208,6 +208,120 @@ class UserQueryServiceTest {
         CriteriaBuilder cb = mock(CriteriaBuilder.class, RETURNS_DEEP_STUBS);
         assertThat(captor.getValue().toPredicate(root, query, cb)).isNotNull();
     }
+
+    // BUG regression test: the opposite-role match predicate must key off
+    // role.roleCode ("role_teacher"/"role_student" -- stable, never shown to
+    // users) rather than role.roleName (a display label like "Trainer"/
+    // "Trainee" that's free to change). This exact bug shipped once already:
+    // renaming roleName in the DB silently made this query return zero
+    // results for every search, since it was comparing against the literal
+    // word "Teacher"/"Student".
+    @SuppressWarnings("unchecked")
+    @Test
+    void getOppositeUsers_ShouldFilterByRoleCode_NotRoleName() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Map<String, String> filters = new HashMap<>();
+        filters.put("subskills", "1,2,3");
+        when(userDetailsRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(Page.empty());
+        userQueryService.getOppositeUsers("u1", "role_teacher", pageable, filters);
+
+        ArgumentCaptor<Specification<UserDetails>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(userDetailsRepository).findAll(captor.capture(), eq(pageable));
+
+        Root<UserDetails> root = mock(Root.class, RETURNS_DEEP_STUBS);
+        jakarta.persistence.criteria.Join<Object, Object> roleJoin = mock(jakarta.persistence.criteria.Join.class, RETURNS_DEEP_STUBS);
+        lenient().when(root.join("userRoles").join("role")).thenReturn(roleJoin);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class, RETURNS_DEEP_STUBS);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class, RETURNS_DEEP_STUBS);
+
+        captor.getValue().toPredicate(root, query, cb);
+
+        verify(roleJoin).get("roleCode");
+        verify(roleJoin, never()).get("roleName");
+    }
+
+    // "Both" means the searcher accepts either online or offline (an OR),
+    // not that the candidate's own mode field must literally equal "both"
+    // (which would incorrectly exclude online-only/offline-only candidates).
+    @SuppressWarnings("unchecked")
+    @Test
+    void getOppositeUsers_ShouldNotRestrictByMode_WhenModeFilterIsBoth() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Map<String, String> filters = new HashMap<>();
+        filters.put("subskills", "1,2,3");
+        filters.put("mode", "both");
+        when(userDetailsRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(Page.empty());
+        userQueryService.getOppositeUsers("u1", "role_teacher", pageable, filters);
+
+        ArgumentCaptor<Specification<UserDetails>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(userDetailsRepository).findAll(captor.capture(), eq(pageable));
+
+        Root<UserDetails> root = mock(Root.class, RETURNS_DEEP_STUBS);
+        jakarta.persistence.criteria.Join<Object, Object> studentProfileJoin = mock(jakarta.persistence.criteria.Join.class, RETURNS_DEEP_STUBS);
+        lenient().when(root.join("studentProfile")).thenReturn(studentProfileJoin);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class, RETURNS_DEEP_STUBS);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class, RETURNS_DEEP_STUBS);
+
+        captor.getValue().toPredicate(root, query, cb);
+
+        verify(studentProfileJoin, never()).get("mode");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void getOppositeUsers_ShouldFilterByMode_WhenModeFilterIsSpecific() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Map<String, String> filters = new HashMap<>();
+        filters.put("subskills", "1,2,3");
+        filters.put("mode", "online");
+        when(userDetailsRepository.findAll(any(Specification.class), eq(pageable))).thenReturn(Page.empty());
+        userQueryService.getOppositeUsers("u1", "role_teacher", pageable, filters);
+
+        ArgumentCaptor<Specification<UserDetails>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(userDetailsRepository).findAll(captor.capture(), eq(pageable));
+
+        Root<UserDetails> root = mock(Root.class, RETURNS_DEEP_STUBS);
+        jakarta.persistence.criteria.Join<Object, Object> studentProfileJoin = mock(jakarta.persistence.criteria.Join.class, RETURNS_DEEP_STUBS);
+        lenient().when(root.join("studentProfile")).thenReturn(studentProfileJoin);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class, RETURNS_DEEP_STUBS);
+        CriteriaBuilder cb = mock(CriteriaBuilder.class, RETURNS_DEEP_STUBS);
+
+        captor.getValue().toPredicate(root, query, cb);
+
+        verify(studentProfileJoin).get("mode");
+    }
+
+    // SECURITY regression test: getOppositeUsers previously returned every
+    // matched user's real email/phone/wallet balance -- for free, with no
+    // Contact Unlock payment -- because it reused mapToUserDTO(), which is
+    // also (correctly) used for the "view my own full profile" endpoint.
+    @SuppressWarnings("unchecked")
+    @Test
+    void getOppositeUsers_ShouldStripEmailPhoneAndWallet_FromSearchResults() {
+        Pageable pageable = PageRequest.of(0, 10);
+        Map<String, String> filters = new HashMap<>();
+        filters.put("subskills", "1,2,3");
+
+        UserDetails matchedUser = buildUser(2L, "student-1");
+        when(userDetailsRepository.findAll(any(Specification.class), eq(pageable)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(matchedUser)));
+
+        UserDetailsDTO mappedByModelMapper = new UserDetailsDTO();
+        mappedByModelMapper.setEmail("student-1@example.com");
+        mappedByModelMapper.setPhone("9999999999");
+        when(modelMapper.map(matchedUser, UserDetailsDTO.class)).thenReturn(mappedByModelMapper);
+
+        Wallet wallet = buildWallet("500");
+        when(walletRepository.findByUserDetails_Id(2L)).thenReturn(wallet);
+
+        Page<UserDetailsDTO> result = userQueryService.getOppositeUsers("u1", "role_teacher", pageable, filters);
+
+        assertThat(result.getContent()).hasSize(1);
+        UserDetailsDTO dto = result.getContent().get(0);
+        assertThat(dto.getEmail()).isNull();
+        assertThat(dto.getPhone()).isNull();
+        assertThat(dto.getWallet()).isNull();
+    }
     // ---------- getProfileViewers ----------
 
     @Test
@@ -352,13 +466,18 @@ class UserQueryServiceTest {
         // instead of the real key format, so it never caught that every
         // profile photo was silently falling through to the "not an S3
         // path" branch in production.
+        //
+        // Must resolve via a PRESIGNED url, not a plain public link -- the
+        // bucket blocks unsigned reads (default S3 behavior), so
+        // generatePublicLink() always 403s and the avatar shows broken.
         UserDetails user = buildUser(1L, "u1");
         user.setProfilePhoto("profile-photos/u1/photo.jpg");
         when(userDetailsRepository.findByUserId("u1")).thenReturn(user);
         when(modelMapper.map(eq(user), eq(UserDetailsDTO.class))).thenReturn(new UserDetailsDTO());
-        when(s3Service.generatePublicLink("profile-photos/u1/photo.jpg")).thenReturn("https://cdn.example.com/photo.jpg");
+        when(s3Service.generatePresignedUrl("profile-photos/u1/photo.jpg")).thenReturn("https://cdn.example.com/photo.jpg?X-Amz-Signature=abc");
         UserDetailsDTO result = userQueryService.getUserByUserId("u1");
-        assertThat(result.getProfilePhoto()).isEqualTo("https://cdn.example.com/photo.jpg");
+        assertThat(result.getProfilePhoto()).isEqualTo("https://cdn.example.com/photo.jpg?X-Amz-Signature=abc");
+        verify(s3Service, never()).generatePublicLink(anyString());
     }
 
     @Test

@@ -120,8 +120,14 @@ class UserNotificationServiceTest {
 
     @Test
     void generateNotifications_ShouldNotifyStudent_WhenNewTeacherCreated() {
+        // Fixtures deliberately use realistic roleCode values ("role_teacher",
+        // not "TEACHER") -- the previous version of this test used all-caps
+        // roleName values that happened to match the (buggy) roleName-based
+        // comparison, which is exactly how this bug shipped without a test
+        // catching it. See UserNotificationService.generateNotifications.
         Role teacherRole = new Role();
-        teacherRole.setRoleName("TEACHER");
+        teacherRole.setRoleName("Trainer");
+        teacherRole.setRoleCode("role_teacher");
         UserRole teacherUserRole = new UserRole();
         teacherUserRole.setRole(teacherRole);
         UserDetails newTeacher = new UserDetails();
@@ -129,7 +135,8 @@ class UserNotificationServiceTest {
         newTeacher.setUserId("teacher1");
         newTeacher.setUserRoles(List.of(teacherUserRole));
         Role studentRole = new Role();
-        studentRole.setRoleName("STUDENT");
+        studentRole.setRoleName("Trainee");
+        studentRole.setRoleCode("role_student");
         UserRole studentUserRole = new UserRole();
         studentUserRole.setRole(studentRole);
         UserDetails student = new UserDetails();
@@ -144,7 +151,8 @@ class UserNotificationServiceTest {
     @Test
     void generateNotifications_ShouldNotifyJobSeekers_WhenRecruiterCreated() {
         Role recruiterRole = new Role();
-        recruiterRole.setRoleName("RECRUITER");
+        recruiterRole.setRoleName("Recruiter");
+        recruiterRole.setRoleCode("role_recruiter");
         UserRole recruiterUserRole = new UserRole();
         recruiterUserRole.setRole(recruiterRole);
         UserDetails recruiter = new UserDetails();
@@ -152,7 +160,8 @@ class UserNotificationServiceTest {
         recruiter.setUserId("recruiter");
         recruiter.setUserRoles(List.of(recruiterUserRole));
         Role seekerRole = new Role();
-        seekerRole.setRoleName("JOB_SEEKER");
+        seekerRole.setRoleName("Job Seeker");
+        seekerRole.setRoleCode("role_job_seeker");
         UserRole seekerUserRole = new UserRole();
         seekerUserRole.setRole(seekerRole);
         UserDetails seeker = new UserDetails();
@@ -167,13 +176,13 @@ class UserNotificationServiceTest {
 
     @Test
     void buildNotificationMessage_ShouldReturnTeacherMessage() {
-        String result = ReflectionTestUtils.invokeMethod(userNotificationService, "buildNotificationMessage", List.of("TEACHER"));
-        assertThat(result).contains("teacher");
+        String result = ReflectionTestUtils.invokeMethod(userNotificationService, "buildNotificationMessage", List.of("role_teacher"));
+        assertThat(result).contains("trainer");
     }
 
     @Test
     void buildNotificationMessage_ShouldReturnDefaultMessage() {
-        String result = ReflectionTestUtils.invokeMethod(userNotificationService, "buildNotificationMessage", List.of("UNKNOWN"));
+        String result = ReflectionTestUtils.invokeMethod(userNotificationService, "buildNotificationMessage", List.of("role_unknown"));
         assertThat(result).isEqualTo("A new profile has been added.");
     }
 }

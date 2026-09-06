@@ -74,8 +74,13 @@ public class UserNotificationService {
             return;
         }
 
+        // Compare by role.roleCode (stable, e.g. "role_teacher"), not
+        // role.roleName (a display label like "Trainer"/"Trainee" that's
+        // free to change and is case-sensitive-compared elsewhere) -- see
+        // UserQueryService.getOppositeUsers for the identical bug this
+        // already caused in the live matchmaking search.
         List<String> newUserRoles = newUser.getUserRoles().stream()
-                .map(userRole -> userRole.getRole().getRoleName()).toList();
+                .map(userRole -> userRole.getRole().getRoleCode()).toList();
 
         List<UserDetails> allUsers = userDetailsRepository.findAll();
 
@@ -88,20 +93,20 @@ public class UserNotificationService {
             }
 
             List<String> existingRoles = existingUser.getUserRoles().stream()
-                    .map(userRole -> userRole.getRole().getRoleName()).toList();
+                    .map(userRole -> userRole.getRole().getRoleCode()).toList();
 
             boolean shouldNotify = false;
 
-            if (newUserRoles.contains(Constants.ROLE_TEACHER) && existingRoles.contains(Constants.ROLE_STUDENT)) {
+            if (newUserRoles.contains(Constants.ROLE_CODE_TEACHER) && existingRoles.contains(Constants.ROLE_CODE_STUDENT)) {
                 shouldNotify = true;
             }
-            if (newUserRoles.contains(Constants.ROLE_STUDENT) && existingRoles.contains(Constants.ROLE_TEACHER)) {
+            if (newUserRoles.contains(Constants.ROLE_CODE_STUDENT) && existingRoles.contains(Constants.ROLE_CODE_TEACHER)) {
                 shouldNotify = true;
             }
-            if (newUserRoles.contains(Constants.ROLE_JOB_SEEKER) && existingRoles.contains(Constants.ROLE_RECRUITER)) {
+            if (newUserRoles.contains(Constants.ROLE_CODE_JOB_SEEKER) && existingRoles.contains(Constants.ROLE_CODE_RECRUITER)) {
                 shouldNotify = true;
             }
-            if (newUserRoles.contains(Constants.ROLE_RECRUITER) && existingRoles.contains(Constants.ROLE_JOB_SEEKER)) {
+            if (newUserRoles.contains(Constants.ROLE_CODE_RECRUITER) && existingRoles.contains(Constants.ROLE_CODE_JOB_SEEKER)) {
                 shouldNotify = true;
             }
 
@@ -120,17 +125,17 @@ public class UserNotificationService {
         }
     }
 
-    private String buildNotificationMessage(List<String> roles) {
-        if (roles.contains(Constants.ROLE_TEACHER)) {
-            return "A new teacher profile matching your interests has been created.";
+    private String buildNotificationMessage(List<String> roleCodes) {
+        if (roleCodes.contains(Constants.ROLE_CODE_TEACHER)) {
+            return "A new trainer profile matching your interests has been created.";
         }
-        if (roles.contains(Constants.ROLE_STUDENT)) {
-            return "A new student profile matching your expertise has been created.";
+        if (roleCodes.contains(Constants.ROLE_CODE_STUDENT)) {
+            return "A new trainee profile matching your expertise has been created.";
         }
-        if (roles.contains(Constants.ROLE_JOB_SEEKER)) {
+        if (roleCodes.contains(Constants.ROLE_CODE_JOB_SEEKER)) {
             return "A new job seeker profile has been added.";
         }
-        if (roles.contains(Constants.ROLE_RECRUITER)) {
+        if (roleCodes.contains(Constants.ROLE_CODE_RECRUITER)) {
             return "A new recruiter profile has been added.";
         }
         return "A new profile has been added.";
