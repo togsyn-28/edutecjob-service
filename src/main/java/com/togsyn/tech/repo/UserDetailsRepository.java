@@ -1,5 +1,6 @@
 package com.togsyn.tech.repo;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,4 +15,8 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
     UserDetails findByEmail(String email);
 
     UserDetails findByUserId(String userId);
+
+    // Grace-period email verification sweep: LOCAL signups that haven't yet
+    // been resolved (verified or enforced) and are past the grace cutoff.
+    List<UserDetails> findByAuthProviderAndEmailVerificationEnforcedFalseAndCreatedDateBefore(String authProvider, LocalDateTime cutoff);
 }

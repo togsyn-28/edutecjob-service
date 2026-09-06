@@ -9,6 +9,8 @@ public class KeycloakAdminProperties {
 
     private String baseUrl;
     private String targetRealm;
+    private String frontendClientId;
+    private String frontendRedirectUri;
     private Admin admin = new Admin();
 
     @Data

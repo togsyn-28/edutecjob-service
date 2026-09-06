@@ -35,6 +35,8 @@ class KeycloakUtilityTest {
         properties = new KeycloakAdminProperties();
         properties.setBaseUrl("http://localhost:8080/auth");
         properties.setTargetRealm("togsyn");
+        properties.setFrontendClientId("web-app");
+        properties.setFrontendRedirectUri("http://localhost:4200/login");
         KeycloakAdminProperties.Admin admin = new KeycloakAdminProperties.Admin();
         admin.setRealm("master");
         admin.setClientId("admin-cli");
@@ -137,6 +139,37 @@ class KeycloakUtilityTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    void sendPasswordResetEmail_ShouldIncludeClientIdAndRedirectUri_SoTheLinkReturnsToTheApp() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
+        keycloakUtility.sendPasswordResetEmail("jane@example.com");
+        ArgumentCaptor<String> urlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(restTemplate).exchange(urlCaptor.capture(), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+        assertThat(urlCaptor.getValue())
+                .contains("client_id=web-app")
+                .contains("redirect_uri=http")
+                .contains("localhost:4200");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void sendPasswordResetEmail_ShouldOmitClientIdAndRedirectUri_WhenNotConfigured() {
+        properties.setFrontendClientId(null);
+        properties.setFrontendRedirectUri(null);
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
+        keycloakUtility.sendPasswordResetEmail("jane@example.com");
+        ArgumentCaptor<String> urlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(restTemplate).exchange(urlCaptor.capture(), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+        assertThat(urlCaptor.getValue()).doesNotContain("client_id").doesNotContain("redirect_uri");
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     void sendPasswordResetEmail_ShouldThrow_WhenNoUserFound() {
         stubTokenFetch(tokenResponse("token-1", 300));
         when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{}, HttpStatus.OK));
@@ -181,7 +214,23 @@ class KeycloakUtilityTest {
         user.setId("user-1");
         when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
         keycloakUtility.sendVerificationEmail("jane@example.com");
-        verify(restTemplate).exchange(contains("/users/user-1/execute-actions-email"), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+        verify(restTemplate).exchange(contains("/users/user-1/send-verify-email"), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void sendVerificationEmail_ShouldIncludeClientIdAndRedirectUri_SoTheLinkReturnsToTheApp() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
+        keycloakUtility.sendVerificationEmail("jane@example.com");
+        ArgumentCaptor<String> urlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(restTemplate).exchange(urlCaptor.capture(), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+        assertThat(urlCaptor.getValue())
+                .contains("client_id=web-app")
+                .contains("redirect_uri=http")
+                .contains("localhost:4200");
     }
 
     @SuppressWarnings("unchecked")
@@ -201,5 +250,54 @@ class KeycloakUtilityTest {
         when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation[].class))).thenReturn(new ResponseEntity<>(new KeycloakUserRepresentation[]{user}, HttpStatus.OK));
         when(restTemplate.exchange(anyString(), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("update failed"));
         assertThrows(KeycloakException.class, () -> keycloakUtility.sendVerificationEmail("jane@example.com"));
+    }
+    // ---------- isEmailVerified ----------
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void isEmailVerified_ShouldReturnTrue_WhenKeycloakReportsVerified() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        user.setEmailVerified(true);
+        when(restTemplate.exchange(contains("/users/user-1"), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation.class))).thenReturn(new ResponseEntity<>(user, HttpStatus.OK));
+        assertThat(keycloakUtility.isEmailVerified("user-1")).isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void isEmailVerified_ShouldReturnFalse_WhenKeycloakReportsUnverified() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        KeycloakUserRepresentation user = new KeycloakUserRepresentation();
+        user.setId("user-1");
+        user.setEmailVerified(false);
+        when(restTemplate.exchange(contains("/users/user-1"), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation.class))).thenReturn(new ResponseEntity<>(user, HttpStatus.OK));
+        assertThat(keycloakUtility.isEmailVerified("user-1")).isFalse();
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void isEmailVerified_ShouldWrapException_WhenLookupFails() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        when(restTemplate.exchange(contains("/users/user-1"), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakUserRepresentation.class))).thenThrow(new RestClientException("lookup failed"));
+        assertThrows(KeycloakException.class, () -> keycloakUtility.isEmailVerified("user-1"));
+    }
+    // ---------- enforceEmailVerification ----------
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void enforceEmailVerification_ShouldSucceed_WhenUpdateAccepted() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        when(restTemplate.exchange(contains("/users/user-1"), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class))).thenReturn(new ResponseEntity<>(HttpStatus.NO_CONTENT));
+        keycloakUtility.enforceEmailVerification("user-1");
+        verify(restTemplate).exchange(contains("/users/user-1"), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void enforceEmailVerification_ShouldWrapException_WhenUpdateFails() {
+        stubTokenFetch(tokenResponse("token-1", 300));
+        when(restTemplate.exchange(contains("/users/user-1"), eq(HttpMethod.PUT), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("update failed"));
+        assertThrows(KeycloakException.class, () -> keycloakUtility.enforceEmailVerification("user-1"));
     }
 }

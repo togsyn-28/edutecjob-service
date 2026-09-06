@@ -32,6 +32,8 @@ cors:
 keycloak:
   base-url: ${KEYCLOAK_SERVER_URL}
   target-realm: ${KEYCLOAK_TARGET_REALM}
+  frontend-client-id: ${KEYCLOAK_FRONTEND_CLIENT_ID:edutecjob-UI}
+  frontend-redirect-uri: ${KEYCLOAK_FRONTEND_REDIRECT_URI:https://www.edutecjob.com/login}
   admin:
     realm: ${KEYCLOAK_ADMIN_REALM:master}
     client-id: ${KEYCLOAK_ADMIN_CLIENT_ID}

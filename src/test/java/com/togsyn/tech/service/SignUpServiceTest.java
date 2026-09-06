@@ -116,6 +116,8 @@ class SignUpServiceTest {
         UserDetails saved = userCaptor.getValue();
         assertThat(saved.getUserId()).isEqualTo(KEYCLOAK_USER_ID);
         assertThat(saved.getEmail()).isEqualTo("jane.doe@example.com"); // trimmed + lowercased
+        assertThat(saved.getAuthProvider()).isEqualTo("LOCAL");
+        assertThat(saved.getEmailVerificationEnforced()).isFalse();
         assertThat(saved.getUserRoles()).hasSize(1);
         assertThat(saved.getUserRoles().get(0).getRole().getRoleCode()).isEqualTo("STUDENT");
         ArgumentCaptor<Wallet> walletCaptor = ArgumentCaptor.forClass(Wallet.class);
@@ -269,6 +271,10 @@ class SignUpServiceTest {
 
         assertThat(result.getUserId()).isEqualTo("google-user-1");
         assertThat(result.getEmail()).isEqualTo("jane.doe@example.com");
+        assertThat(result.getAuthProvider()).isEqualTo("GOOGLE");
+        // emailVerificationEnforced stays at its default (true) — Google
+        // accounts are never subject to the grace-period sweep.
+        assertThat(result.getEmailVerificationEnforced()).isTrue();
         ArgumentCaptor<Wallet> walletCaptor = ArgumentCaptor.forClass(Wallet.class);
         verify(walletRepository).save(walletCaptor.capture());
         assertThat(walletCaptor.getValue().getCurrencyCode()).isEqualTo("INR");

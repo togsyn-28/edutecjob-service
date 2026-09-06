@@ -9,5 +9,6 @@ public class KeycloakUserRepresentation {
 
     private String id;
     private String username;
+    private Boolean emailVerified;
 
 }

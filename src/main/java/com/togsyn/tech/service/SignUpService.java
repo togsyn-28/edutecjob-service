@@ -68,6 +68,10 @@ public class SignUpService {
         try {
             UserDetails user = buildUser(request, country);
             user.setUserId(keycloakUserId);
+            user.setAuthProvider("LOCAL");
+            // Sweep-eligible: EmailVerificationEnforcementService will pick this
+            // account up once the 48h grace period elapses (see that class).
+            user.setEmailVerificationEnforced(false);
             user.setUserRoles(buildUserRoles(user, resolvedRoles));
             user = userDetailsRepository.save(user);
             Wallet wallet = new Wallet();
@@ -112,6 +116,10 @@ public class SignUpService {
         user.setEmail(email == null ? null : email.trim().toLowerCase());
         user.setPhone(phone.trim());
         user.setMobileCountry(country);
+        // Google-federated identity — permanently exempt from the email
+        // verification grace-period sweep (emailVerificationEnforced stays
+        // at its default true).
+        user.setAuthProvider("GOOGLE");
         try {
             user = userDetailsRepository.save(user);
             Wallet wallet = new Wallet();

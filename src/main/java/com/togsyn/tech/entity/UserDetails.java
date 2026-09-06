@@ -54,5 +54,18 @@ public class UserDetails {
     private LocalDateTime updatedDate;
     @Column(name = "deleted")
     private Boolean deleted = false;
+    // "LOCAL" (our own signup form) or "GOOGLE" (federated via Keycloak IdP
+    // broker). Only LOCAL accounts are ever subject to the email
+    // verification grace-period sweep — see EmailVerificationEnforcementService.
+    @Column(name = "auth_provider")
+    private String authProvider = "LOCAL";
+    // Whether the email-verification grace period has already been resolved
+    // for this account (either they verified, or the 48h grace period
+    // expired and we set the Keycloak required action). Defaults to true so
+    // existing accounts (migrated before this column existed) and Google
+    // logins are never picked up by the sweep — only signup() explicitly
+    // flips this to false for new local signups.
+    @Column(name = "email_verification_enforced")
+    private Boolean emailVerificationEnforced = true;
 
 }
