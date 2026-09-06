@@ -14,4 +14,7 @@ public interface JobRepository extends JpaRepository<Job, Long> {
     long countByCreatedByUserId(String userId);
 
     List<Job> findByCreatedByUserIdOrderByCreatedAtDesc(String userId);
+
+    // Used by SitemapController -- only active jobs should be indexable/listed.
+    List<Job> findByActiveTrueOrderByCreatedAtDesc();
 }

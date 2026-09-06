@@ -55,7 +55,8 @@ public class SecurityConfig {
                                 "/actuator/health",
                                 "/actuator/health/**",
                                 "/api/countries",
-                                "/users/roles"
+                                "/users/roles",
+                                "/sitemap.xml"
                         ).permitAll()
 
 
@@ -91,7 +92,15 @@ public class SecurityConfig {
                                 "/category-fields/all-jobs",
                                 "/category-fields/job/{jobId}",
                                 "/category-fields/job-dynamic-data/{jobId}",
-                                "/category-fields/job-dynamic-data-display/{jobId}"
+                                "/category-fields/job-dynamic-data-display/{jobId}",
+                                // Master skill/category list -- same class of public
+                                // reference data as the /category-fields/* entries
+                                // above. The frontend interceptor already withholds
+                                // the auth token here for the public /jobs page, so
+                                // without this the same call 401s on every
+                                // authenticated page too (apply-job, more-info,
+                                // candidate-search, dashboard-home, ...).
+                                "/users/skills"
                         ).permitAll()
                         .anyRequest().authenticated()
                 )
