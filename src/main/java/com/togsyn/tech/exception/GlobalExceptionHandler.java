@@ -284,6 +284,44 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
     }
 
+    @ExceptionHandler(QuizNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleQuizNotFound(QuizNotFoundException ex, HttpServletRequest request) {
+        logger.warn("HandleQuizNotFound :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("QUIZ_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
+
+    @ExceptionHandler(AttemptNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleAttemptNotFound(AttemptNotFoundException ex, HttpServletRequest request) {
+        logger.warn("HandleAttemptNotFound :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("ATTEMPT_NOT_FOUND");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error);
+    }
+
+    @ExceptionHandler(AttemptExpiredException.class)
+    public ResponseEntity<ErrorResponse> handleAttemptExpired(AttemptExpiredException ex, HttpServletRequest request) {
+        // WARN, not ERROR -- a candidate running past their own deadline is
+        // expected behavior the server correctly rejected, not a bug.
+        logger.warn("HandleAttemptExpired :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("ATTEMPT_EXPIRED");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+    }
+
     @ExceptionHandler(PaymentVerificationException.class)
     public ResponseEntity<ErrorResponse> handlePaymentVerification(PaymentVerificationException ex, HttpServletRequest request) {
         ErrorResponse error = new ErrorResponse();
