@@ -36,6 +36,12 @@ dependencies {
     implementation 'software.amazon.awssdk:s3:2.31.60'
     implementation 'org.springframework.boot:spring-boot-starter-restclient'
 
+    // Caches Adzuna/Jooble responses (see JobCacheConfig) -- without this,
+    // every page load/filter change on the jobs pages hits both external
+    // APIs live, which burns through their free-tier monthly quotas fast.
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
+    implementation 'com.github.ben-manes.caffeine:caffeine'
+
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
 

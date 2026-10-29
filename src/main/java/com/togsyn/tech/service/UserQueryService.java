@@ -116,9 +116,15 @@ public class UserQueryService {
     }
 
     // ================= GET ALL ROLES =================
+    // Deliberately excludes role_admin -- this feeds the public signup/role
+    // picker (GET /users/roles), and admin is never self-service. It still
+    // exists as a real Role row (for FK integrity on the UserRole it's
+    // assigned to), it's just never offered here.
     public List<Role> getAllRoles() {
         logger.info("Fetching all roles from repository");
-        List<Role> roles = roleRepository.findAll();
+        List<Role> roles = roleRepository.findAll().stream()
+                .filter(r -> !Constants.ROLE_CODE_ADMIN.equals(r.getRoleCode()))
+                .collect(Collectors.toList());
         logger.info("Total roles fetched: {}", roles.size());
         return roles;
     }
@@ -272,6 +278,13 @@ public class UserQueryService {
                 skillDtos.add(skillDto);
             }
             dto.getTeacherProfile().setSkills(skillDtos);
+        }
+        if (dto.getJobSeekerProfile() != null) {
+            // ModelMapper's STRICT matching strategy won't bridge the entity's
+            // `skillId` to the DTO's `categoryId` (deliberately renamed across
+            // that boundary) -- has to be set explicitly, same as every other
+            // manually-enriched field in this method.
+            dto.getJobSeekerProfile().setCategoryId(user.getJobSeekerProfile().getSkillId());
         }
         if (dto.getStudentProfile() != null) {
             List<StudentProfileInterest> interests = studentProfileInterestRepository.findByStudentProfile_Id(dto.getStudentProfile().getId());

@@ -11,4 +11,7 @@ public class QuestionForAttemptDTO {
     private String prompt;
     private Integer orderIndex;
     private List<QuestionOptionDTO> options;
+    // Only set when resuming an in-progress attempt -- lets the frontend
+    // restore the candidate's prior selection instead of showing blank.
+    private Long selectedOptionId;
 }

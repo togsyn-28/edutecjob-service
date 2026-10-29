@@ -39,4 +39,16 @@ public class Attempt {
     @Column(name = "status")
     private String status;
 
+    // Set only while a pause is currently active; null otherwise. Combined
+    // with totalPausedSeconds below, this is how the deadline stays
+    // server-authoritative through a pause -- see
+    // QuizService.effectiveDeadline().
+    @Column(name = "paused_at")
+    private LocalDateTime pausedAt;
+
+    // Cumulative seconds across every PAST pause (the current one, if any,
+    // is still open-ended in pausedAt and gets added in on resume/read).
+    @Column(name = "total_paused_seconds")
+    private Integer totalPausedSeconds = 0;
+
 }

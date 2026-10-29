@@ -22,4 +22,43 @@ public class Quiz {
     @Column(name = "duration_seconds")
     private Integer durationSeconds;
 
+    // Null for shared/admin-seeded quizzes (e.g. the sample TSLPRB set) --
+    // set only for a paid AI-generated quiz, which belongs to one user and
+    // is never shown in the shared listQuizzes() results.
+    @ManyToOne
+    @JoinColumn(name = "owner_user_details_id")
+    private UserDetails ownerUserDetails;
+
+    // GENERATING | READY | FAILED. Shared/seeded quizzes are always READY
+    // (the column defaults to it at the DB level -- see the migration).
+    // A quiz only shows up as attemptable once generation actually finishes.
+    @Column(name = "generation_status")
+    private String generationStatus;
+
+    // BASIC | MEDIUM | HIGH -- null for non-generated quizzes. Kept mainly
+    // for support/debugging (e.g. "which tier produced a bad quiz") rather
+    // than anything read at request time.
+    @Column(name = "generation_tier")
+    private String generationTier;
+
+    // TECHNICAL | COMPETITIVE_EXAM | ACADEMIC | OLYMPIAD | ENTRANCE_EXAM |
+    // CERTIFICATION -- written by ai-service's QuizGenerationService at
+    // generation time (same `quizzes` table, see that service's Javadoc).
+    // Newly added here specifically so QuizService.gradeAndFinalize() can
+    // tell a CERTIFICATION attempt apart from an ordinary mock test and
+    // route it to CertificateService.
+    @Column(name = "category")
+    private String category;
+
+    @Column(name = "sub_category")
+    private String subCategory;
+
+    // The student's class/grade for ACADEMIC and OLYMPIAD quizzes (e.g.
+    // "5") -- null for everything else. Already written by ai-service's
+    // QuizGenerationService at generation time (same `quizzes` table);
+    // newly mapped here too so CertificateService.issueIfEligible() can
+    // read which grade an Olympiad certificate was earned at.
+    @Column(name = "grade")
+    private String grade;
+
 }

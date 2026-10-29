@@ -13,6 +13,7 @@ import com.togsyn.tech.repo.CountryRepository;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
 import com.togsyn.tech.repo.WalletRepository;
+import com.togsyn.tech.utility.KeycloakRoleMapper;
 import com.togsyn.tech.utility.KeycloakUtility;
 import com.togsyn.tech.entity.Wallet;
 import lombok.RequiredArgsConstructor;
@@ -37,6 +38,7 @@ public class SignUpService {
     private final UserDetailsRepository userDetailsRepository;
     private final RoleRepository roleRepository;
     private final KeycloakUtility keycloakUtility;
+    private final KeycloakService keycloakService;
     private final CountryRepository countryRepository;
     private final WalletRepository walletRepository;
     private final RestTemplate restTemplate;
@@ -65,6 +67,22 @@ public class SignUpService {
         // External call happens BEFORE local persistence, so we know exactly
         // what to compensate if the next step fails.
         String keycloakUserId = createUserInKeycloak(request);
+        try {
+            // Keycloak previously only got the user account itself -- the
+            // role was assigned in our own DB and never pushed to Keycloak's
+            // role-mappings, so the Keycloak admin console showed every new
+            // signup with no role at all. Assigning it here, inside the same
+            // external-side-effect phase as user creation, keeps Keycloak
+            // and the local DB in agreement from the moment of signup,
+            // instead of only syncing later via the separate /assign-roles
+            // endpoint (used today for the zero-role "pick your profile"
+            // follow-up screen and admin role changes, not initial signup).
+            assignRolesInKeycloak(keycloakUserId, resolvedRoles);
+        } catch (Exception ex) {
+            log.error("Keycloak role assignment failed for user {}; rolling back", keycloakUserId, ex);
+            compensateKeycloakUser(keycloakUserId);
+            throw new KeycloakProvisioningException("Registration failed. Please try again.", ex);
+        }
         try {
             UserDetails user = buildUser(request, country);
             user.setUserId(keycloakUserId);
@@ -163,6 +181,13 @@ public class SignUpService {
             userRole.setRole(role);
             return userRole;
         }).toList();
+    }
+
+    private void assignRolesInKeycloak(String keycloakUserId, List<Role> roles) {
+        for (Role role : roles) {
+            String keycloakRoleName = KeycloakRoleMapper.toKeycloakRoleName(role.getRoleCode());
+            keycloakService.addRealmRoleToUser(keycloakUserId, keycloakRoleName);
+        }
     }
 
     private String createUserInKeycloak(SignupRequestDTO request) {

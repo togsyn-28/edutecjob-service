@@ -21,8 +21,8 @@ public class QuizController {
     private final QuizService quizService;
 
     @GetMapping
-    public ResponseEntity<List<QuizSummaryDTO>> listQuizzes() {
-        return ResponseEntity.ok(quizService.listQuizzes());
+    public ResponseEntity<List<QuizSummaryDTO>> listQuizzes(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(quizService.listQuizzes(jwt.getSubject()));
     }
 
     @PostMapping("/{quizId}/attempts")
@@ -31,6 +31,31 @@ public class QuizController {
             @AuthenticationPrincipal Jwt jwt) {
         String callerUserId = jwt.getSubject();
         return ResponseEntity.ok(quizService.startAttempt(quizId, callerUserId));
+    }
+
+    // Used when the attempt page itself is reloaded directly (network drop,
+    // browser refresh) instead of navigated to from the quiz list -- reads
+    // current state without creating a new attempt.
+    @GetMapping("/attempts/{attemptId}")
+    public ResponseEntity<AttemptStartResponseDTO> getAttemptState(
+            @PathVariable Long attemptId,
+            @AuthenticationPrincipal Jwt jwt) {
+        String callerUserId = jwt.getSubject();
+        return ResponseEntity.ok(quizService.getAttemptState(attemptId, callerUserId));
+    }
+
+    @PostMapping("/attempts/{attemptId}/pause")
+    public ResponseEntity<AttemptStartResponseDTO> pauseAttempt(
+            @PathVariable Long attemptId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(quizService.pauseAttempt(attemptId, jwt.getSubject()));
+    }
+
+    @PostMapping("/attempts/{attemptId}/resume")
+    public ResponseEntity<AttemptStartResponseDTO> resumeAttempt(
+            @PathVariable Long attemptId,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(quizService.resumeAttempt(attemptId, jwt.getSubject()));
     }
 
     @PostMapping("/attempts/{attemptId}/answers")

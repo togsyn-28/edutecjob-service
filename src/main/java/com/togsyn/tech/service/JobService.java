@@ -44,6 +44,9 @@ public class JobService {
     private final JobSeekerProfileRepository jobSeekerProfileRepository;
     private final SkillRepository skillRepository;
     private final AdzunaService adzunaService;
+    private final JoobleService joobleService;
+    private final GreenhouseService greenhouseService;
+    private final LeverService leverService;
     private final CompanyRepository companyRepository;
     private final SubSkillRepository subSkillRepository;
     private final SavedJobRepository savedJobRepository;
@@ -251,14 +254,75 @@ public class JobService {
         }
         result.addAll(adzunaJobs);
         log.debug("Adzuna jobs merged :: count={}", adzunaJobs.size());
+        // Jooble Jobs - second external source, no category tag of its own
+        // (see JoobleService's Javadoc) -- still appended after local jobs,
+        // same priority #2 as Adzuna, just more of it for broader coverage.
+        List<JobSearchResponseDTO> joobleJobs;
+        try {
+            joobleJobs = joobleService.getJobs(searchText != null && !searchText.isBlank() ? searchText : "jobs", firstLocation != null && !firstLocation.isBlank() ? firstLocation : "India");
+        } catch (Exception e) {
+            log.warn("Jooble API call failed, continuing without it :: {}", e.getMessage());
+            joobleJobs = List.of();
+        }
+        result.addAll(joobleJobs);
+        log.debug("Jooble jobs merged :: count={}", joobleJobs.size());
+        // Greenhouse + Lever -- direct-to-company-ATS sources (see
+        // GreenhouseService's Javadoc), no keyword/location params since
+        // neither has a server-side search; the shared filter chain below
+        // (which already runs on the full merged result) does that
+        // narrowing for these just like it does, redundantly but
+        // harmlessly, for Adzuna/Jooble's already-server-filtered results.
+        List<JobSearchResponseDTO> greenhouseJobs;
+        try {
+            greenhouseJobs = greenhouseService.getJobs();
+        } catch (Exception e) {
+            log.warn("Greenhouse API call failed, continuing without it :: {}", e.getMessage());
+            greenhouseJobs = List.of();
+        }
+        result.addAll(greenhouseJobs);
+        log.debug("Greenhouse jobs merged :: count={}", greenhouseJobs.size());
+        List<JobSearchResponseDTO> leverJobs;
+        try {
+            leverJobs = leverService.getJobs();
+        } catch (Exception e) {
+            log.warn("Lever API call failed, continuing without it :: {}", e.getMessage());
+            leverJobs = List.of();
+        }
+        result.addAll(leverJobs);
+        log.debug("Lever jobs merged :: count={}", leverJobs.size());
+        log.debug("Jobs merged before filtering :: total={} adzuna={} jooble={} greenhouse={} lever={}",
+                result.size(), adzunaJobs.size(), joobleJobs.size(), greenhouseJobs.size(), leverJobs.size());
         // Search Filters
-        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId())).filter(job -> searchText == null || searchText.isBlank() || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase()))).filter(job -> locations == null || locations.isEmpty() || (job.getLocation() != null && job.getLocation().stream().anyMatch(jobLoc -> locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && jobLoc.toLowerCase().contains(requested.toLowerCase()))))).filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && job.getEmploymentType().stream().anyMatch(jobType -> employmentType.stream().anyMatch(requested -> requested != null && jobType.equalsIgnoreCase(requested)))))
+        result = result.stream().filter(job -> categoryFilterId == null || Boolean.TRUE.equals(job.getExternalJob()) || categoryFilterId.equals(job.getCategoryId()))
+                /*
+                 * Adzuna and Jooble already did their own (broader,
+                 * relevance-based, description-inclusive) search server-side
+                 * using this exact searchText -- re-checking for a literal
+                 * substring in just the TITLE here was discarding most of
+                 * their real results (e.g. Adzuna matching "Electrical
+                 * Design Engineer" for "electrician", or "Driver" for
+                 * "drivers", neither of which literally contains the search
+                 * term). Confirmed live via per-filter-stage diagnostic
+                 * logging: searchText was the stage taking merged results
+                 * from 4500+ down to 0. Greenhouse/Lever have no search of
+                 * their own, so they (and EduTecJob's own postings) still
+                 * need this exact-substring check -- it's just skipped for
+                 * the two sources that already filtered properly upstream.
+                 */
+                .filter(job -> searchText == null || searchText.isBlank()
+                        || "ADZUNA".equals(job.getSource()) || "JOOBLE".equals(job.getSource())
+                        || (job.getTitle() != null && job.getTitle().toLowerCase().contains(searchText.toLowerCase())))
+                .filter(job -> locations == null || locations.isEmpty() || (job.getLocation() != null && job.getLocation().stream().anyMatch(jobLoc -> locations.stream().anyMatch(requested -> requested != null && !requested.isBlank() && jobLoc.toLowerCase().contains(requested.toLowerCase())))))
+                .filter(job -> employmentType == null || employmentType.isEmpty() || (job.getEmploymentType() != null && job.getEmploymentType().stream().anyMatch(jobType -> employmentType.stream().anyMatch(requested -> requested != null && jobType.equalsIgnoreCase(requested)))))
                 /*
                  * Skill and experience data only exists for EduTecJob's own
                  * postings, not for jobs pulled in from Adzuna. So external
                  * jobs are left untouched by these two filters rather than
                  * being dropped for lack of data.
-                 */.filter(job -> skills == null || skills.isEmpty() || (!Boolean.TRUE.equals(job.getExternalJob()) && getJobSkillNames(Long.valueOf(job.getJobId())).stream().anyMatch(skillName -> skills.stream().anyMatch(requested -> requested != null && !requested.isBlank() && skillName.toLowerCase().contains(requested.toLowerCase()))))).filter(job -> Boolean.TRUE.equals(job.getExternalJob()) || (filterMinExperience == null && filterMaxExperience == null) || ((filterMinExperience == null || job.getMaxExperience() == null || job.getMaxExperience() >= filterMinExperience) && (filterMaxExperience == null || job.getMinExperience() == null || job.getMinExperience() <= filterMaxExperience))).filter(job -> {
+                 */
+                .filter(job -> skills == null || skills.isEmpty() || (!Boolean.TRUE.equals(job.getExternalJob()) && getJobSkillNames(Long.valueOf(job.getJobId())).stream().anyMatch(skillName -> skills.stream().anyMatch(requested -> requested != null && !requested.isBlank() && skillName.toLowerCase().contains(requested.toLowerCase())))))
+                .filter(job -> Boolean.TRUE.equals(job.getExternalJob()) || (filterMinExperience == null && filterMaxExperience == null) || ((filterMinExperience == null || job.getMaxExperience() == null || job.getMaxExperience() >= filterMinExperience) && (filterMaxExperience == null || job.getMinExperience() == null || job.getMinExperience() <= filterMaxExperience)))
+                .filter(job -> {
                     if (postedDate == null || postedDate.isBlank()) {
                         return true;
                     }
@@ -272,7 +336,8 @@ public class JobService {
                         case "LAST_30_DAYS" -> job.getCreatedAt().isAfter(now.minusDays(30));
                         default -> true;
                     };
-                }).filter(job -> {
+                })
+                .filter(job -> {
                     if (filterMinSalary == null && filterMaxSalary == null) {
                         return true;
                     }
@@ -292,7 +357,10 @@ public class JobService {
                         }
                     }
                     return true;
-                }).filter(job -> workMode == null || workMode.isEmpty() || (job.getWorkMode() != null && workMode.stream().anyMatch(requested -> requested != null && job.getWorkMode().equalsIgnoreCase(requested)))).toList();
+                })
+                .filter(job -> workMode == null || workMode.isEmpty() || (job.getWorkMode() != null && workMode.stream().anyMatch(requested -> requested != null && job.getWorkMode().equalsIgnoreCase(requested))))
+                .toList();
+        log.debug("Jobs remaining after filtering :: count={}", result.size());
         // Keep EduTecJob jobs first
         result = new ArrayList<>(result);
         result.sort((a, b) -> Boolean.compare(a.getExternalJob(), b.getExternalJob()));

@@ -4,6 +4,7 @@ import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.*;
 import com.togsyn.tech.exception.AttemptExpiredException;
 import com.togsyn.tech.exception.AttemptNotFoundException;
+import com.togsyn.tech.exception.QuizAlreadyAttemptedException;
 import com.togsyn.tech.exception.QuizNotFoundException;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.exception.UserNotFoundException;
@@ -12,7 +13,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -29,16 +32,55 @@ public class QuizService {
     private final AttemptRepository attemptRepository;
     private final AttemptAnswerRepository attemptAnswerRepository;
     private final UserDetailsRepository userDetailsRepository;
+    private final CertificateService certificateService;
 
-    public List<QuizSummaryDTO> listQuizzes() {
-        return quizRepository.findAll().stream().map(quiz -> {
-            QuizSummaryDTO dto = new QuizSummaryDTO();
-            dto.setId(quiz.getId());
-            dto.setTitle(quiz.getTitle());
-            dto.setDurationSeconds(quiz.getDurationSeconds());
-            dto.setQuestionCount(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId()).size());
+    public List<QuizSummaryDTO> listQuizzes(String callerUserId) {
+        UserDetails userDetails = userDetailsRepository.findByUserId(callerUserId);
+
+        List<QuizSummaryDTO> result = new ArrayList<>();
+        // The caller's own generated quizzes first -- including still-
+        // GENERATING and FAILED ones, so a paid/free generation never just
+        // disappears from view the moment it leaves the generate page.
+        if (userDetails != null) {
+            quizRepository.findByOwnerUserDetails_IdOrderByIdDesc(userDetails.getId())
+                    .forEach(quiz -> result.add(toSummaryDTO(quiz, userDetails, true)));
+        }
+
+        // Then shared/seeded quizzes -- a private, paid AI-generated quiz
+        // must never appear in another user's list. See QuizRepository.
+        quizRepository.findByOwnerUserDetailsIsNullAndGenerationStatus(QuizGenerationStatus.READY.name())
+                .forEach(quiz -> result.add(toSummaryDTO(quiz, userDetails, false)));
+
+        return result;
+    }
+
+    private QuizSummaryDTO toSummaryDTO(Quiz quiz, UserDetails userDetails, boolean mine) {
+        QuizSummaryDTO dto = new QuizSummaryDTO();
+        dto.setId(quiz.getId());
+        dto.setTitle(quiz.getTitle());
+        dto.setDurationSeconds(quiz.getDurationSeconds());
+        dto.setMine(mine);
+        dto.setGenerationStatus(quiz.getGenerationStatus());
+
+        if (!QuizGenerationStatus.READY.name().equals(quiz.getGenerationStatus())) {
+            // Still generating or failed -- there are no questions/attempts
+            // to report yet.
+            dto.setQuestionCount(0);
             return dto;
-        }).collect(Collectors.toList());
+        }
+        dto.setQuestionCount(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId()).size());
+        if (userDetails == null) {
+            return dto;
+        }
+
+        findResumableAttempt(quiz, userDetails).ifPresent(a -> dto.setInProgressAttemptId(a.getId()));
+        attemptRepository.findFirstByQuiz_IdAndUserDetails_IdOrderByStartedAtDesc(quiz.getId(), userDetails.getId())
+                .filter(a -> !QuizAttemptStatus.IN_PROGRESS.name().equals(a.getStatus()))
+                .ifPresent(a -> {
+                    dto.setCompletedAttemptId(a.getId());
+                    dto.setScore(a.getScore());
+                });
+        return dto;
     }
 
     @Transactional
@@ -49,6 +91,33 @@ public class QuizService {
         if (userDetails == null) {
             throw new UserNotFoundException("User not found: " + callerUserId);
         }
+        // A private (owned) quiz can only be attempted by the user who paid
+        // to generate it -- and regardless of ownership, it must actually
+        // be READY (not still generating, not failed).
+        if (quiz.getOwnerUserDetails() != null && !quiz.getOwnerUserDetails().getUserId().equals(callerUserId)) {
+            throw new UnauthorizedAccessException("This quiz does not belong to the caller");
+        }
+        if (!QuizGenerationStatus.READY.name().equals(quiz.getGenerationStatus())) {
+            throw new AttemptExpiredException("This quiz isn't ready yet.");
+        }
+
+        // Idempotent by design -- a candidate re-clicking "Start Test" (or a
+        // network hiccup causing a retry) resumes their existing attempt
+        // with its ORIGINAL startedAt rather than silently creating a second
+        // one with a fresh clock. Time spent away is not given back.
+        Optional<Attempt> resumable = findResumableAttempt(quiz, userDetails);
+        if (resumable.isPresent()) {
+            return buildAttemptStartResponse(resumable.get());
+        }
+
+        // A private (paid) quiz is one attempt only -- once any attempt
+        // (submitted or expired) exists for it, no new one is created even
+        // though the old one is no longer "resumable." Shared/seeded quizzes
+        // are meant to be retaken and skip this check entirely.
+        if (quiz.getOwnerUserDetails() != null
+                && attemptRepository.existsByQuiz_IdAndUserDetails_Id(quizId, userDetails.getId())) {
+            throw new QuizAlreadyAttemptedException("You've already used your attempt for this test. Check your result, or generate a new one.");
+        }
 
         Attempt attempt = new Attempt();
         attempt.setQuiz(quiz);
@@ -57,22 +126,116 @@ public class QuizService {
         attempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
         attempt = attemptRepository.save(attempt);
 
-        List<Question> questions = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quizId);
+        return buildAttemptStartResponse(attempt);
+    }
+
+    /**
+     * Looks up this user's IN_PROGRESS attempt on this quiz, if any. If one
+     * exists but its deadline has already passed (e.g. they lost power/
+     * network and came back well after time was up), it's finalized here --
+     * graded and marked EXPIRED -- and treated as not resumable, since
+     * "spend the full time" should end the attempt, not silently keep it
+     * open forever.
+     */
+    private Optional<Attempt> findResumableAttempt(Quiz quiz, UserDetails userDetails) {
+        Optional<Attempt> inProgress = attemptRepository.findFirstByQuiz_IdAndUserDetails_IdAndStatusOrderByStartedAtDesc(
+                quiz.getId(), userDetails.getId(), QuizAttemptStatus.IN_PROGRESS.name());
+        if (inProgress.isEmpty()) {
+            return Optional.empty();
+        }
+        Attempt attempt = inProgress.get();
+        if (LocalDateTime.now().isAfter(effectiveDeadline(attempt))) {
+            finalizeExpiredAttempt(attempt);
+            return Optional.empty();
+        }
+        return Optional.of(attempt);
+    }
+
+    /** Grades and closes out an attempt whose time ran out while nobody was watching. */
+    private void finalizeExpiredAttempt(Attempt attempt) {
+        List<Question> allQuestions = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());
+        gradeAndFinalize(attempt, allQuestions, true);
+    }
+
+    /**
+     * The real deadline, shifted forward by every second this attempt has
+     * ever spent paused -- including a pause that's still open right now.
+     * Because an open pause's elapsed time (now - pausedAt) is added back in
+     * on every call, the gap between "now" and this deadline stays constant
+     * for as long as the pause lasts, which is exactly what makes the
+     * countdown appear frozen without the server needing a background job
+     * or the client needing anything smarter than "stop ticking locally."
+     * Resuming (see resumeAttempt()) folds that open-ended gap into
+     * totalPausedSeconds and clears pausedAt, making the shift permanent.
+     */
+    private LocalDateTime effectiveDeadline(Attempt attempt) {
+        int pausedSeconds = attempt.getTotalPausedSeconds() != null ? attempt.getTotalPausedSeconds() : 0;
+        if (attempt.getPausedAt() != null) {
+            pausedSeconds += (int) Duration.between(attempt.getPausedAt(), LocalDateTime.now()).getSeconds();
+        }
+        return attempt.getStartedAt().plusSeconds(attempt.getQuiz().getDurationSeconds() + pausedSeconds);
+    }
+
+    @Transactional
+    public AttemptStartResponseDTO pauseAttempt(Long attemptId, String callerUserId) {
+        Attempt attempt = loadOwnedAttempt(attemptId, callerUserId);
+        if (!QuizAttemptStatus.IN_PROGRESS.name().equals(attempt.getStatus())) {
+            throw new AttemptExpiredException("This attempt is no longer in progress.");
+        }
+        if (LocalDateTime.now().isAfter(effectiveDeadline(attempt))) {
+            finalizeExpiredAttempt(attempt);
+            throw new AttemptExpiredException("This attempt's time ran out. Check your result instead.");
+        }
+        if (attempt.getPausedAt() == null) {
+            attempt.setPausedAt(LocalDateTime.now());
+            attemptRepository.save(attempt);
+        }
+        return buildAttemptStartResponse(attempt);
+    }
+
+    @Transactional
+    public AttemptStartResponseDTO resumeAttempt(Long attemptId, String callerUserId) {
+        Attempt attempt = loadOwnedAttempt(attemptId, callerUserId);
+        if (!QuizAttemptStatus.IN_PROGRESS.name().equals(attempt.getStatus())) {
+            throw new AttemptExpiredException("This attempt is no longer in progress.");
+        }
+        if (attempt.getPausedAt() != null) {
+            int elapsed = (int) Duration.between(attempt.getPausedAt(), LocalDateTime.now()).getSeconds();
+            int priorPaused = attempt.getTotalPausedSeconds() != null ? attempt.getTotalPausedSeconds() : 0;
+            attempt.setTotalPausedSeconds(priorPaused + elapsed);
+            attempt.setPausedAt(null);
+            attemptRepository.save(attempt);
+        }
+        return buildAttemptStartResponse(attempt);
+    }
+
+    private AttemptStartResponseDTO buildAttemptStartResponse(Attempt attempt) {
+        List<Question> questions = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());
+        Map<Long, Long> selectedByQuestionId = attemptAnswerRepository.findByAttempt_Id(attempt.getId()).stream()
+                .filter(a -> a.getSelectedOption() != null)
+                .collect(Collectors.toMap(a -> a.getQuestion().getId(), a -> a.getSelectedOption().getId()));
 
         AttemptStartResponseDTO response = new AttemptStartResponseDTO();
         response.setAttemptId(attempt.getId());
-        response.setStartedAt(attempt.getStartedAt());
-        response.setDeadline(attempt.getStartedAt().plusSeconds(quiz.getDurationSeconds()));
-        response.setQuestions(questions.stream().map(this::toQuestionForAttemptDTO).collect(Collectors.toList()));
+        // This server always runs in UTC (see AttemptStartResponseDTO's
+        // Javadoc) -- treating the naive LocalDateTime as UTC here is
+        // correct, not an assumption, since that's the clock it came from.
+        response.setStartedAt(attempt.getStartedAt().toInstant(ZoneOffset.UTC));
+        response.setDeadline(effectiveDeadline(attempt).toInstant(ZoneOffset.UTC));
+        response.setPaused(attempt.getPausedAt() != null);
+        response.setQuestions(questions.stream()
+                .map(q -> toQuestionForAttemptDTO(q, selectedByQuestionId.get(q.getId())))
+                .collect(Collectors.toList()));
         return response;
     }
 
-    private QuestionForAttemptDTO toQuestionForAttemptDTO(Question question) {
+    private QuestionForAttemptDTO toQuestionForAttemptDTO(Question question, Long selectedOptionId) {
         QuestionForAttemptDTO dto = new QuestionForAttemptDTO();
         dto.setId(question.getId());
         dto.setSection(question.getSection());
         dto.setPrompt(question.getPrompt());
         dto.setOrderIndex(question.getOrderIndex());
+        dto.setSelectedOptionId(selectedOptionId);
         dto.setOptions(question.getOptions().stream().map(opt -> {
             QuestionOptionDTO optDto = new QuestionOptionDTO();
             optDto.setId(opt.getId());
@@ -86,8 +249,12 @@ public class QuizService {
     @Transactional
     public void submitAnswer(Long attemptId, String callerUserId, SubmitAnswerRequestDTO request) {
         Attempt attempt = loadOwnedAttempt(attemptId, callerUserId);
-        LocalDateTime deadline = attempt.getStartedAt().plusSeconds(attempt.getQuiz().getDurationSeconds());
-        if (LocalDateTime.now().isAfter(deadline)) {
+        if (attempt.getPausedAt() != null) {
+            // Belt and braces -- the frontend hides the question UI while
+            // paused, but a stale tab/multi-tab could still fire this.
+            throw new AttemptExpiredException("This attempt is paused. Resume it before answering.");
+        }
+        if (LocalDateTime.now().isAfter(effectiveDeadline(attempt))) {
             throw new AttemptExpiredException("This attempt's time limit has passed. Submit to see your result.");
         }
 
@@ -121,11 +288,17 @@ public class QuizService {
     @Transactional
     public AttemptResultDTO submitAttempt(Long attemptId, String callerUserId) {
         Attempt attempt = loadOwnedAttempt(attemptId, callerUserId);
-        LocalDateTime deadline = attempt.getStartedAt().plusSeconds(attempt.getQuiz().getDurationSeconds());
-        boolean late = LocalDateTime.now().isAfter(deadline);
+        boolean late = LocalDateTime.now().isAfter(effectiveDeadline(attempt));
 
         List<Question> allQuestions = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());
-        List<AttemptAnswer> existingAnswers = attemptAnswerRepository.findByAttempt_Id(attemptId);
+        gradeAndFinalize(attempt, allQuestions, late);
+
+        return buildResult(attempt, allQuestions, attemptAnswerRepository.findByAttempt_Id(attemptId));
+    }
+
+    /** Shared by an explicit Submit click and by auto-finalizing an attempt whose time ran out unattended. */
+    private void gradeAndFinalize(Attempt attempt, List<Question> allQuestions, boolean late) {
+        List<AttemptAnswer> existingAnswers = attemptAnswerRepository.findByAttempt_Id(attempt.getId());
         Map<Long, AttemptAnswer> answersByQuestionId = existingAnswers.stream()
                 .collect(Collectors.toMap(a -> a.getQuestion().getId(), a -> a));
 
@@ -151,7 +324,32 @@ public class QuizService {
         attempt.setStatus(late ? QuizAttemptStatus.EXPIRED.name() : QuizAttemptStatus.SUBMITTED.name());
         attemptRepository.save(attempt);
 
-        return buildResult(attempt, allQuestions, attemptAnswerRepository.findByAttempt_Id(attemptId));
+        // No-op for anything that isn't a passing CERTIFICATION attempt --
+        // see CertificateService.issueIfEligible. A late/expired submit can
+        // still earn a certificate (passing the content is what matters,
+        // not whether Submit was clicked before the clock ran out) --
+        // same no-negative-marking philosophy as the score itself.
+        certificateService.issueIfEligible(attempt, attempt.getQuiz().getCategory(),
+                attempt.getQuiz().getSubCategory(), allQuestions.size());
+    }
+
+    /**
+     * Reloads an in-progress attempt's current state (questions + prior
+     * selections) without creating or mutating anything on the happy path --
+     * used when the attempt page itself is reloaded directly (e.g. after a
+     * network drop) rather than navigated to via the quiz list.
+     */
+    @Transactional
+    public AttemptStartResponseDTO getAttemptState(Long attemptId, String callerUserId) {
+        Attempt attempt = loadOwnedAttempt(attemptId, callerUserId);
+        if (!QuizAttemptStatus.IN_PROGRESS.name().equals(attempt.getStatus())) {
+            throw new AttemptExpiredException("This attempt is no longer in progress. Check your result instead.");
+        }
+        if (LocalDateTime.now().isAfter(effectiveDeadline(attempt))) {
+            finalizeExpiredAttempt(attempt);
+            throw new AttemptExpiredException("This attempt's time ran out. Check your result instead.");
+        }
+        return buildAttemptStartResponse(attempt);
     }
 
     public AttemptResultDTO getAttemptResult(Long attemptId, String callerUserId) {
@@ -187,6 +385,13 @@ public class QuizService {
             review.setSection(section);
             review.setPrompt(question.getPrompt());
             review.setExplanation(question.getExplanation());
+            review.setOptions(question.getOptions().stream().map(opt -> {
+                AnswerOptionReviewDTO optDto = new AnswerOptionReviewDTO();
+                optDto.setId(opt.getId());
+                optDto.setText(opt.getText());
+                optDto.setCorrect(opt.isCorrect());
+                return optDto;
+            }).collect(Collectors.toList()));
             if (correctOption != null) {
                 review.setCorrectOptionId(correctOption.getId());
                 review.setCorrectOptionText(correctOption.getText());

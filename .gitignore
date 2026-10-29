@@ -35,3 +35,13 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Offline-generated lesson videos -- large binaries, never committed,
+# intentionally kept outside /tmp so a machine restart doesn't wipe
+# hours of in-progress generation work (see scripts/generate_course.py).
+generated_videos/
+
+### OS / Python artifacts ###
+.DS_Store
+__pycache__/
+*.pyc

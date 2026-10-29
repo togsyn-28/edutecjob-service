@@ -55,6 +55,12 @@ class JobServiceTest {
     @Mock
     private AdzunaService adzunaService;
     @Mock
+    private JoobleService joobleService;
+    @Mock
+    private GreenhouseService greenhouseService;
+    @Mock
+    private LeverService leverService;
+    @Mock
     private CompanyRepository companyRepository;
     @Mock
     private SubSkillRepository subSkillRepository;
@@ -69,12 +75,15 @@ class JobServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new JobService(jobRepository, jobDynamicRequirementRepository, jobSeekerProfileRepository, skillRepository, adzunaService, companyRepository, subSkillRepository, savedJobRepository, dynamicFieldResolverService, jobApplicationRepository);
+        service = new JobService(jobRepository, jobDynamicRequirementRepository, jobSeekerProfileRepository, skillRepository, adzunaService, joobleService, greenhouseService, leverService, companyRepository, subSkillRepository, savedJobRepository, dynamicFieldResolverService, jobApplicationRepository);
         ReflectionTestUtils.setField(service, "jobRepository", jobRepository);
         ReflectionTestUtils.setField(service, "jobDynamicRequirementRepository", jobDynamicRequirementRepository);
         ReflectionTestUtils.setField(service, "jobSeekerProfileRepository", jobSeekerProfileRepository);
         ReflectionTestUtils.setField(service, "skillRepository", skillRepository);
         ReflectionTestUtils.setField(service, "adzunaService", adzunaService);
+        ReflectionTestUtils.setField(service, "joobleService", joobleService);
+        ReflectionTestUtils.setField(service, "greenhouseService", greenhouseService);
+        ReflectionTestUtils.setField(service, "leverService", leverService);
         ReflectionTestUtils.setField(service, "companyRepository", companyRepository);
         ReflectionTestUtils.setField(service, "subSkillRepository", subSkillRepository);
         ReflectionTestUtils.setField(service, "savedJobRepository", savedJobRepository);
@@ -292,6 +301,50 @@ class JobServiceTest {
     }
 
     @Test
+    void getAllJobs_ShouldReturnLocalJobsFirst_ThenAdzunaJobs_ThenJoobleJobs() {
+        Job localJob = new Job();
+        localJob.setId(1L);
+        localJob.setTitle("Java Developer");
+        localJob.setCategoryId(1L);
+        localJob.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(localJob));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+
+        JobSearchResponseDTO adzunaJob = new JobSearchResponseDTO();
+        adzunaJob.setJobId("adzuna-1");
+        adzunaJob.setExternalJob(true);
+        adzunaJob.setSource("ADZUNA");
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of(adzunaJob));
+
+        JobSearchResponseDTO joobleJob = new JobSearchResponseDTO();
+        joobleJob.setJobId("jooble-1");
+        joobleJob.setExternalJob(true);
+        joobleJob.setSource("JOOBLE");
+        when(joobleService.getJobs(anyString(), anyString())).thenReturn(List.of(joobleJob));
+
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, null, null, null, null, null, null, null, null, 0, 10);
+
+        assertThat(result).hasSize(3);
+        assertThat(result.get(0).getExternalJob()).isFalse(); // in-house always first
+        assertThat(result.get(1).getSource()).isEqualTo("ADZUNA");
+        assertThat(result.get(2).getSource()).isEqualTo("JOOBLE");
+    }
+
+    @Test
+    void getAllJobs_ShouldContinueWithLocalAndAdzuna_WhenJoobleThrows() {
+        Job localJob = new Job();
+        localJob.setId(1L);
+        localJob.setTitle("Java Developer");
+        localJob.setCreatedAt(LocalDateTime.now());
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(localJob));
+        when(companyRepository.findById(any())).thenReturn(Optional.empty());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        when(joobleService.getJobs(anyString(), anyString())).thenThrow(new RuntimeException("Jooble down"));
+        List<JobSearchResponseDTO> result = service.getAllJobs(null, null, null, null, null, null, null, null, null, null, 0, 10);
+        assertThat(result).hasSize(1);
+    }
+
+    @Test
     void getAllJobs_ShouldFilterBySearchText() {
         Job matching = new Job();
         matching.setId(1L);
@@ -307,6 +360,54 @@ class JobServiceTest {
         List<JobSearchResponseDTO> result = service.getAllJobs("java", null, null, null, null, null, null, null, null, null, 0, 10);
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getTitle()).isEqualTo("Java Developer");
+    }
+
+    @Test
+    void getAllJobs_ShouldNotReapplyTitleSubstringFilter_ToAdzunaOrJoobleResults() {
+        // Adzuna/Jooble already did their own (broader, relevance-based)
+        // search server-side for this exact term -- re-checking for a
+        // literal title substring client-side was discarding real,
+        // genuinely relevant results (confirmed live: Adzuna matching
+        // "Electrical Design Engineer" for a search of "electrician").
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of());
+        JobSearchResponseDTO adzunaJob = new JobSearchResponseDTO();
+        adzunaJob.setTitle("Electrical Design Engineer");
+        adzunaJob.setSource("ADZUNA");
+        adzunaJob.setExternalJob(true);
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of(adzunaJob));
+        JobSearchResponseDTO joobleJob = new JobSearchResponseDTO();
+        joobleJob.setTitle("Site Electrical Supervisor");
+        joobleJob.setSource("JOOBLE");
+        joobleJob.setExternalJob(true);
+        when(joobleService.getJobs(anyString(), anyString())).thenReturn(List.of(joobleJob));
+
+        List<JobSearchResponseDTO> result = service.getAllJobs("electrician", null, null, null, null, null, null, null, null, null, 0, 10);
+
+        assertThat(result).extracting(JobSearchResponseDTO::getTitle)
+                .containsExactlyInAnyOrder("Electrical Design Engineer", "Site Electrical Supervisor");
+    }
+
+    @Test
+    void getAllJobs_ShouldStillApplyTitleSubstringFilter_ToGreenhouseLeverAndLocalResults() {
+        // Greenhouse/Lever have no search of their own -- they return every
+        // job every time, so the client-side title check is their only
+        // narrowing mechanism and must stay strict for them.
+        when(jobRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of());
+        when(adzunaService.getJobs(anyString(), anyString(), any())).thenReturn(List.of());
+        when(joobleService.getJobs(anyString(), anyString())).thenReturn(List.of());
+        JobSearchResponseDTO matchingGreenhouse = new JobSearchResponseDTO();
+        matchingGreenhouse.setTitle("Electrician Apprentice");
+        matchingGreenhouse.setSource("GREENHOUSE");
+        matchingGreenhouse.setExternalJob(true);
+        JobSearchResponseDTO nonMatchingGreenhouse = new JobSearchResponseDTO();
+        nonMatchingGreenhouse.setTitle("Software Engineer");
+        nonMatchingGreenhouse.setSource("GREENHOUSE");
+        nonMatchingGreenhouse.setExternalJob(true);
+        when(greenhouseService.getJobs()).thenReturn(List.of(matchingGreenhouse, nonMatchingGreenhouse));
+
+        List<JobSearchResponseDTO> result = service.getAllJobs("electrician", null, null, null, null, null, null, null, null, null, 0, 10);
+
+        assertThat(result).extracting(JobSearchResponseDTO::getTitle).containsExactly("Electrician Apprentice");
     }
 
     @Test

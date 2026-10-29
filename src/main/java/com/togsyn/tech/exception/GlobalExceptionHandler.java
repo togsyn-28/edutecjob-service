@@ -322,6 +322,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
     }
 
+    @ExceptionHandler(QuizAlreadyAttemptedException.class)
+    public ResponseEntity<ErrorResponse> handleQuizAlreadyAttempted(QuizAlreadyAttemptedException ex, HttpServletRequest request) {
+        logger.warn("HandleQuizAlreadyAttempted :: {}", ex.getMessage());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode("QUIZ_ALREADY_ATTEMPTED");
+        error.setMessage(ex.getMessage());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(error);
+    }
+
     @ExceptionHandler(PaymentVerificationException.class)
     public ResponseEntity<ErrorResponse> handlePaymentVerification(PaymentVerificationException ex, HttpServletRequest request) {
         ErrorResponse error = new ErrorResponse();

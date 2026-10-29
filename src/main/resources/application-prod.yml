@@ -52,6 +52,13 @@ adzuna:
   base:
     url: https://api.adzuna.com/v1/api/jobs/in/search
 
+# Second external job source -- no category taxonomy of its own, used for
+# broad keyword+location coverage alongside Adzuna's category-tagged
+# results. See JoobleService's Javadoc.
+jooble:
+  api-key: ${JOOBLE_API_KEY}
+  base-url: https://jooble.org/api
+
 aws:
   region: ap-south-1
   s3:

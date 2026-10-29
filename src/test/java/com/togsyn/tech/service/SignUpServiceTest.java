@@ -60,6 +60,8 @@ class SignUpServiceTest {
     private RestTemplate restTemplate;
     @Mock
     private EmailVerificationNotificationService emailVerificationNotificationService;
+    @Mock
+    private KeycloakService keycloakService;
     @InjectMocks
     private SignUpService signUpService;
     private SignupRequestDTO request;
@@ -129,6 +131,11 @@ class SignUpServiceTest {
         verify(keycloakUtility, times(1)).getAdminToken();
         verify(restTemplate, never()).exchange(anyString(), eq(HttpMethod.DELETE), any(), eq(Void.class));
         verify(emailVerificationNotificationService).triggerAsync("jane.doe@example.com");
+        // The role is pushed into Keycloak's own role-mappings (not just the
+        // local DB) at signup time now -- "STUDENT" normalizes to "student"
+        // via KeycloakRoleMapper (lowercased, legacy "role_" prefix stripped
+        // if present).
+        verify(keycloakService).addRealmRoleToUser(KEYCLOAK_USER_ID, "student");
     }
 
     @Test
@@ -218,6 +225,21 @@ class SignUpServiceTest {
         assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
         verify(userDetailsRepository, never()).save(any());
     }
+    // ---------- Keycloak role-sync failures -> compensation ----------
+
+    @Test
+    void signup_ShouldCompensateKeycloakUser_AndThrowKeycloakProvisioningException_WhenRoleAssignmentFails() {
+        mockHappyPathUpToKeycloak();
+        doThrow(new RuntimeException("role not found in realm"))
+                .when(keycloakService).addRealmRoleToUser(KEYCLOAK_USER_ID, "student");
+        assertThrows(KeycloakProvisioningException.class, () -> signUpService.signup(request));
+        verify(restTemplate).exchange(eq(KEYCLOAK_BASE_URL + "/admin/realms/" + REALM + "/users/" + KEYCLOAK_USER_ID), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class));
+        // Role-sync happens before any local persistence, same phase as
+        // Keycloak user creation -- a failure here should never reach the DB.
+        verify(userDetailsRepository, never()).save(any());
+        verify(walletRepository, never()).save(any());
+    }
+
     // ---------- post-Keycloak persistence failures -> compensation ----------
 
     @Test

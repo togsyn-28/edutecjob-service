@@ -102,6 +102,14 @@ public class SecurityConfig {
                                 // candidate-search, dashboard-home, ...).
                                 "/users/skills"
                         ).permitAll()
+
+                        // Certificate verification -- anyone (e.g. an
+                        // employer checking a candidate's claimed
+                        // certificate) can look this up by its unguessable
+                        // code, no login required. "My certificates" stays
+                        // authenticated (see CertificateController).
+                        .requestMatchers(HttpMethod.GET, "/certificates/verify/{code}").permitAll()
+
                         .anyRequest().authenticated()
                 )
 

@@ -53,8 +53,41 @@ class AdzunaServiceTest {
     }
 
     @Test
+    void resolveCategoryTag_ShouldReturnMappedTag_ForCategoriesAddedForBroaderCoverage() {
+        // Confirmed live against Adzuna's actual India category taxonomy
+        // (GET /v1/api/jobs/in/categories), not guessed.
+        assertThat(adzunaService.resolveCategoryTag("Legal")).isEqualTo("legal-jobs");
+        assertThat(adzunaService.resolveCategoryTag("Human Resources")).isEqualTo("hr-jobs");
+        assertThat(adzunaService.resolveCategoryTag("Engineering")).isEqualTo("engineering-jobs");
+        assertThat(adzunaService.resolveCategoryTag("Customer Support")).isEqualTo("customer-services-jobs");
+        assertThat(adzunaService.resolveCategoryTag("Design & Creative")).isEqualTo("creative-design-jobs");
+        assertThat(adzunaService.resolveCategoryTag("Administrative / Office Support")).isEqualTo("admin-jobs");
+    }
+
+    @Test
+    void resolveCategoryTag_ShouldUseDifferentTags_ForSkilledTradesVsRealEstateConstruction() {
+        // Both are construction-adjacent, but deliberately NOT mapped to
+        // the same Adzuna tag -- otherwise filtering by either EduTecJob
+        // category would return identical external results.
+        assertThat(adzunaService.resolveCategoryTag("Skilled Trades")).isEqualTo("trade-construction-jobs");
+        assertThat(adzunaService.resolveCategoryTag("Real Estate & Construction")).isEqualTo("property-jobs");
+    }
+
+    @Test
     void resolveCategoryTag_ShouldReturnNull_ForUnmappedCategory() {
         assertThat(adzunaService.resolveCategoryTag("Government")).isNull();
+    }
+
+    @Test
+    void resolveCategoryTag_ShouldReturnNull_ForCategoriesWithNoHonestAdzunaMatch() {
+        // Confirmed against the live category list -- forcing these onto
+        // a nearest-sounding tag would silently exclude genuinely-matching
+        // jobs rather than honestly falling back to an unfiltered search.
+        assertThat(adzunaService.resolveCategoryTag("Language & Literature")).isNull();
+        assertThat(adzunaService.resolveCategoryTag("Performing Arts & Music")).isNull();
+        assertThat(adzunaService.resolveCategoryTag("Agriculture")).isNull();
+        assertThat(adzunaService.resolveCategoryTag("Business")).isNull();
+        assertThat(adzunaService.resolveCategoryTag("Soft Skills")).isNull();
     }
 
     @Test

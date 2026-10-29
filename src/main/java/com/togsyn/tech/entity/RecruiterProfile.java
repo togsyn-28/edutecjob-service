@@ -25,5 +25,9 @@ public class RecruiterProfile {
     private String aboutCompany;
     private Boolean active = true;
     private String headLine;
+    // FK-shaped long into `skills`, same convention as JobSeekerProfile.skillId --
+    // no JPA relationship, just a raw id resolved/validated in the service layer.
+    @Column(name = "category_id")
+    private Long categoryId;
 
 }

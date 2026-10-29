@@ -166,6 +166,7 @@ public class UserProfileService {
         profile.setCompanySize(dto.getCompanySize());
         profile.setAboutCompany(dto.getAboutCompany());
         profile.setHeadLine(dto.getHeadLine());
+        profile.setCategoryId(dto.getCategoryId());
         recruiterProfileRepository.save(profile);
     }
 

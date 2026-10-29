@@ -21,6 +21,7 @@ public class Constants {
     public static final String ROLE_CODE_STUDENT = "role_student";
     public static final String ROLE_CODE_JOB_SEEKER = "role_job_seeker";
     public static final String ROLE_CODE_RECRUITER = "role_recruiter";
+    public static final String ROLE_CODE_ADMIN = "role_admin";
 
     public static final String NOTIFICATION_FLAG_UNREAD = "N";
     public static final String NOTIFICATION_FLAG_READ = "Y";
