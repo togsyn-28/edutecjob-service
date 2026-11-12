@@ -8,4 +8,5 @@ public class CompanyDTO {
 
     @JsonProperty("display_name")
     private String displayName;
+
 }

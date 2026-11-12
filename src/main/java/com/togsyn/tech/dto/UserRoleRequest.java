@@ -21,8 +21,8 @@ public class UserRoleRequest {
      */
     @NotBlank(message = "userId is required")
     private String userId;
-
     @NotEmpty(message = "At least one role must be assigned")
     @Size(max = 10, message = "Too many roles specified in a single request")
     private List<@NotBlank(message = "Role code cannot be blank") String> roles;
+
 }

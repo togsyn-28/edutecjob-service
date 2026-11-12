@@ -13,9 +13,8 @@ public class SafetyCertification {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "safety_certification_name")
     private String safetyCertificationName;
-
     private Boolean active;
+
 }

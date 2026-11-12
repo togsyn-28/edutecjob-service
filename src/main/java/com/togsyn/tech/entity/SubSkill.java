@@ -14,13 +14,10 @@ public class SubSkill {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @Column(name = "subskill_name")
     private String name;
-
     @Column(name = "description")
     private String description;
-
     @ManyToOne
     @JoinColumn(name = "skill_id")
     @JsonIgnore

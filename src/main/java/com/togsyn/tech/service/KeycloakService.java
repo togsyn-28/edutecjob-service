@@ -21,28 +21,25 @@ import java.util.List;
  * fix). It duplicated KeycloakUtility.sendPasswordResetEmail() but queried
  * the admin realm instead of the target realm. KeycloakUtility's
  * implementation was already correct; AuthService now calls it directly.
- *
+ * <p>
  * addRealmRoleToUser/removeRealmRoleFromUser added for ROLE-001/ROLE-004:
  * this is the actual Keycloak-side half of role assignment, called by
  * UserRoleService as part of a Keycloak-then-DB write with compensation
  * on failure.
- *
+ * <p>
  * KNOWN ISSUE (VULN-ROLE-004): getAdminToken() below uses whatever grant
  * KeycloakUtility implements — if that's still password-grant against a
  * default admin/admin fallback, this inherits that risk directly. Flagging
  * pending review of KeycloakUtility.
  */
 @Service
-public class KeycloakService implements UserRoleService.KeycloakRoleSyncClient {
+public class KeycloakService {
 
     private static final Logger logger = LoggerFactory.getLogger(KeycloakService.class);
-
     @Value("${keycloak.base-url}")
     private String keycloakUrl;
-
     @Value("${keycloak.target-realm}")
     private String targetRealm;
-
     private final KeycloakUtility keycloakUtility;
     private final RestTemplate restTemplate;
 
@@ -53,15 +50,11 @@ public class KeycloakService implements UserRoleService.KeycloakRoleSyncClient {
 
     public void deleteUserFromKeycloak(String userId) {
         String token = keycloakUtility.getAdminToken();
-
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(token);
         HttpEntity<?> request = new HttpEntity<>(headers);
-
         String deleteUrl = keycloakUrl + "/admin/realms/" + targetRealm + "/users/" + userId;
-
         logger.info("Deleting Keycloak user. userId={}, realm={}", userId, targetRealm);
-
         try {
             restTemplate.exchange(deleteUrl, HttpMethod.DELETE, request, Void.class);
             logger.info("Successfully deleted Keycloak user. userId={}", userId);
@@ -71,62 +64,40 @@ public class KeycloakService implements UserRoleService.KeycloakRoleSyncClient {
         }
     }
 
-    @Override
     public void addRealmRoleToUser(String userId, String keycloakRoleName) {
         KeycloakRoleRepresentation role = fetchRealmRole(keycloakRoleName);
-
-        String url = keycloakUrl + "/admin/realms/" + targetRealm
-                + "/users/" + userId + "/role-mappings/realm";
-
+        String url = keycloakUrl + "/admin/realms/" + targetRealm + "/users/" + userId + "/role-mappings/realm";
         HttpHeaders headers = authHeaders();
-        HttpEntity<List<KeycloakRoleRepresentation>> request =
-                new HttpEntity<>(List.of(role), headers);
-
-        logger.info("Adding Keycloak realm role. userId={}, role={}, realm={}",
-                userId, keycloakRoleName, targetRealm);
-
+        HttpEntity<List<KeycloakRoleRepresentation>> request = new HttpEntity<>(List.of(role), headers);
+        logger.info("Adding Keycloak realm role. userId={}, role={}, realm={}", userId, keycloakRoleName, targetRealm);
         try {
             restTemplate.exchange(url, HttpMethod.POST, request, Void.class);
-            logger.info("Successfully added Keycloak realm role. userId={}, role={}",
-                    userId, keycloakRoleName);
+            logger.info("Successfully added Keycloak realm role. userId={}, role={}", userId, keycloakRoleName);
         } catch (RestClientException ex) {
-            logger.error("Keycloak add realm role failed. userId={}, role={}",
-                    userId, keycloakRoleName, ex);
-            throw new KeycloakException(
-                    "Failed to add role '" + keycloakRoleName + "' in Keycloak", ex);
+            logger.error("Keycloak add realm role failed. userId={}, role={}", userId, keycloakRoleName, ex);
+            throw new KeycloakException("Failed to add role '" + keycloakRoleName + "' in Keycloak", ex);
         }
     }
 
-    @Override
     public void removeRealmRoleFromUser(String userId, String keycloakRoleName) {
         KeycloakRoleRepresentation role = fetchRealmRole(keycloakRoleName);
-
-        String url = keycloakUrl + "/admin/realms/" + targetRealm
-                + "/users/" + userId + "/role-mappings/realm";
-
+        String url = keycloakUrl + "/admin/realms/" + targetRealm + "/users/" + userId + "/role-mappings/realm";
         HttpHeaders headers = authHeaders();
-        HttpEntity<List<KeycloakRoleRepresentation>> request =
-                new HttpEntity<>(List.of(role), headers);
-
-        logger.info("Removing Keycloak realm role. userId={}, role={}, realm={}",
-                userId, keycloakRoleName, targetRealm);
-
+        HttpEntity<List<KeycloakRoleRepresentation>> request = new HttpEntity<>(List.of(role), headers);
+        logger.info("Removing Keycloak realm role. userId={}, role={}, realm={}", userId, keycloakRoleName, targetRealm);
         try {
             restTemplate.exchange(url, HttpMethod.DELETE, request, Void.class);
-            logger.info("Successfully removed Keycloak realm role. userId={}, role={}",
-                    userId, keycloakRoleName);
+            logger.info("Successfully removed Keycloak realm role. userId={}, role={}", userId, keycloakRoleName);
         } catch (RestClientException ex) {
-            logger.error("Keycloak remove realm role failed. userId={}, role={}",
-                    userId, keycloakRoleName, ex);
-            throw new KeycloakException(
-                    "Failed to remove role '" + keycloakRoleName + "' in Keycloak", ex);
+            logger.error("Keycloak remove realm role failed. userId={}, role={}", userId, keycloakRoleName, ex);
+            throw new KeycloakException("Failed to remove role '" + keycloakRoleName + "' in Keycloak", ex);
         }
     }
 
     /**
      * Looks up the realm role's Keycloak-internal representation (id + name)
      * by name. Role mapping calls require the id, not just the name.
-     *
+     * <p>
      * If this 404s, it means the role name we computed (post
      * KeycloakRoleMapper normalization) still doesn't exist in Keycloak —
      * i.e. a genuine ROLE-001-style mismatch — and we surface that clearly
@@ -134,25 +105,18 @@ public class KeycloakService implements UserRoleService.KeycloakRoleSyncClient {
      */
     private KeycloakRoleRepresentation fetchRealmRole(String keycloakRoleName) {
         String url = keycloakUrl + "/admin/realms/" + targetRealm + "/roles/" + keycloakRoleName;
-
         HttpHeaders headers = authHeaders();
         HttpEntity<?> request = new HttpEntity<>(headers);
-
         try {
-            ResponseEntity<KeycloakRoleRepresentation> response = restTemplate.exchange(
-                    url, HttpMethod.GET, request, KeycloakRoleRepresentation.class);
+            ResponseEntity<KeycloakRoleRepresentation> response = restTemplate.exchange(url, HttpMethod.GET, request, KeycloakRoleRepresentation.class);
             KeycloakRoleRepresentation role = response.getBody();
             if (role == null || role.getId() == null) {
-                throw new KeycloakException(
-                        "Realm role '" + keycloakRoleName + "' was not found in Keycloak realm '"
-                                + targetRealm + "'. Check for a naming mismatch.");
+                throw new KeycloakException("Realm role '" + keycloakRoleName + "' was not found in Keycloak realm '" + targetRealm + "'. Check for a naming mismatch.");
             }
             return role;
         } catch (RestClientException ex) {
             logger.error("Keycloak role lookup failed. role={}, realm={}", keycloakRoleName, targetRealm, ex);
-            throw new KeycloakException(
-                    "Realm role '" + keycloakRoleName + "' was not found in Keycloak realm '"
-                            + targetRealm + "'. Check for a naming mismatch.", ex);
+            throw new KeycloakException("Realm role '" + keycloakRoleName + "' was not found in Keycloak realm '" + targetRealm + "'. Check for a naming mismatch.", ex);
         }
     }
 
@@ -169,6 +133,7 @@ public class KeycloakService implements UserRoleService.KeycloakRoleSyncClient {
      * role-mapping endpoints require.
      */
     public static class KeycloakRoleRepresentation {
+
         private String id;
         private String name;
 

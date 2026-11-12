@@ -1,5 +1,6 @@
 package com.togsyn.tech.dto;
 
+import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
@@ -8,6 +9,9 @@ import lombok.Setter;
 @Setter
 @Data
 public class MasterValueRequest {
+    @NotBlank(message = "Type is required")
     private String type;
+
+    @NotBlank(message = "Value is required")
     private String value;
 }

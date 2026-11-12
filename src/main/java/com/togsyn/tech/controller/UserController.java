@@ -10,9 +10,14 @@ import com.togsyn.tech.exception.RateLimitExceededException;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
 import com.togsyn.tech.repo.ContactUnlockRepository;
 import com.togsyn.tech.repo.JobSeekerProfileRepository;
+import com.togsyn.tech.service.ProfileViewService;
 import com.togsyn.tech.service.RateLimitService;
 import com.togsyn.tech.service.S3Service;
-import com.togsyn.tech.service.UserService;
+import com.togsyn.tech.service.UserNotificationService;
+import com.togsyn.tech.service.UserProfileService;
+import com.togsyn.tech.service.UserQueryService;
+import com.togsyn.tech.service.UserRoleService;
+import com.togsyn.tech.utility.Constants;
 
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
@@ -38,7 +43,11 @@ import java.util.Map;
 @RequestMapping("/users")
 public class UserController {
 
-    private final UserService userService;
+    private final UserProfileService userProfileService;
+    private final UserQueryService userQueryService;
+    private final ProfileViewService profileViewService;
+    private final UserNotificationService userNotificationService;
+    private final UserRoleService userRoleService;
     private final S3Service s3Service;
     private final JobSeekerProfileRepository jobSeekerProfileRepository;
     private final RateLimitService rateLimitService;
@@ -48,13 +57,21 @@ public class UserController {
             LoggerFactory.getLogger(UserController.class);
 
     public UserController(
-            UserService userService,
+            UserProfileService userProfileService,
+            UserQueryService userQueryService,
+            ProfileViewService profileViewService,
+            UserNotificationService userNotificationService,
+            UserRoleService userRoleService,
             S3Service s3Service,
             JobSeekerProfileRepository jobSeekerProfileRepository,
             RateLimitService rateLimitService,
             ContactUnlockRepository contactUnlockRepository) {
 
-        this.userService = userService;
+        this.userProfileService = userProfileService;
+        this.userQueryService = userQueryService;
+        this.profileViewService = profileViewService;
+        this.userNotificationService = userNotificationService;
+        this.userRoleService = userRoleService;
         this.s3Service = s3Service;
         this.jobSeekerProfileRepository = jobSeekerProfileRepository;
         this.rateLimitService = rateLimitService;
@@ -85,7 +102,7 @@ public class UserController {
 
         logger.info("SaveUserProfile :: caller={} saving own profile", callerUserId);
 
-        userService.saveUserProfile(dto);
+        userProfileService.saveUserProfile(dto);
 
         return ResponseEntity.ok(
                 Map.of(
@@ -108,7 +125,7 @@ public class UserController {
         }
 
         return ResponseEntity.ok(
-                userService.getUserByUserId(userId)
+                userQueryService.getUserByUserId(userId)
         );
     }
 
@@ -119,7 +136,7 @@ public class UserController {
     public ResponseEntity<List<Skill>> getAllSkills() {
 
         return ResponseEntity.ok(
-                userService.getAllSkills()
+                userQueryService.getAllSkills()
         );
     }
 
@@ -130,7 +147,7 @@ public class UserController {
     public ResponseEntity<List<Role>> getAllRoles() {
 
         return ResponseEntity.ok(
-                userService.getAllRoles()
+                userQueryService.getAllRoles()
         );
     }
 
@@ -160,7 +177,7 @@ public class UserController {
 
         logger.info("AssignRoles :: caller={} rolesRequested={}", callerUserId, request.getRoles());
 
-        userService.updateUserRoles(
+        userRoleService.updateUserRoles(
                 request.getUserId(),
                 request.getRoles()
         );
@@ -192,7 +209,7 @@ public class UserController {
         logger.info("ViewUserProfile :: caller={} viewing target={}", callerUserId, targetUserId);
 
         return ResponseEntity.ok(
-                userService.viewUserProfile(viewerUserId, targetUserId)
+                profileViewService.viewUserProfile(viewerUserId, targetUserId)
         );
     }
     @GetMapping("/{viewerUserId}/view-cost/{targetUserId}")
@@ -205,7 +222,7 @@ public class UserController {
         if (callerUserId == null || !callerUserId.equals(viewerUserId)) {
             throw new UnauthorizedAccessException("Caller does not match requested resource owner");
         }
-        return ResponseEntity.ok(userService.getViewCost(viewerUserId, targetUserId));
+        return ResponseEntity.ok(profileViewService.getViewCost(viewerUserId, targetUserId));
     }
 
     /**
@@ -213,12 +230,18 @@ public class UserController {
      */
     @GetMapping("/{viewerUserId}/views-made")
     public ResponseEntity<Map<String, Long>> getViewsMade(
-            @PathVariable String viewerUserId) {
+            @PathVariable String viewerUserId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+        if (callerUserId == null || !callerUserId.equals(viewerUserId)) {
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
 
         return ResponseEntity.ok(
                 Map.of(
                         "viewsMade",
-                        userService.getViewsMade(viewerUserId)
+                        profileViewService.getViewsMade(viewerUserId)
                 )
         );
     }
@@ -240,7 +263,7 @@ public class UserController {
             throw new UnauthorizedAccessException("Caller does not match requested resource owner");
         }
 
-        return ResponseEntity.ok(userService.getNotifications(receiverUserId));
+        return ResponseEntity.ok(userNotificationService.getNotifications(receiverUserId));
     }
 
     /**
@@ -255,7 +278,7 @@ public class UserController {
         logger.info("Received notification consume request :: caller={}, notificationId={}",
                 callerUserId, notificationId);
 
-        userService.consumeNotification(callerUserId, notificationId);
+        userNotificationService.consumeNotification(callerUserId, notificationId);
 
         return ResponseEntity.ok(Map.of("message", "Notification marked as read"));
     }
@@ -287,15 +310,14 @@ public class UserController {
             @AuthenticationPrincipal Jwt jwt) {
         String callerUserId = jwt.getSubject();
 
-
-        Pageable pageable = PageRequest.of(page, size, Sort.by(
+        Pageable pageable = PageRequest.of(page, Math.min(size, Constants.MAX_PAGE_SIZE), Sort.by(
                         Sort.Direction.DESC,
                         "updatedDate"
                 )
         );
 
         return ResponseEntity.ok(
-                userService.getOppositeUsers(callerUserId, role, pageable, filters
+                userQueryService.getOppositeUsers(callerUserId, role, pageable, filters
                 )
         );
     }
@@ -305,23 +327,17 @@ public class UserController {
      */
     @PostMapping(value = "/job-seeker-profile")
     public ResponseEntity<?> saveJobSeekerProfile(
-            @RequestPart("profile") JobSeekerProfileDTO dto,
+            @Valid @RequestPart("profile") JobSeekerProfileDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
 
-        try {
-            String callerUserId = jwt.getSubject();
-            logger.info("Saving Job Seeker Profile for User : {}", callerUserId);
+        String callerUserId = jwt.getSubject();
+        logger.info("Saving Job Seeker Profile for User : {}", callerUserId);
 
-            userService.saveJobSeekerProfile(dto, callerUserId);
+        userProfileService.saveJobSeekerProfile(dto, callerUserId);
 
-            return ResponseEntity.ok(
-                    Map.of("success", true, "message", "Profile Saved Successfully")
-            );
-        } catch (Exception e) {
-            logger.error("Error saving profile for user {}", jwt.getSubject(), e);
-            return ResponseEntity.internalServerError()
-                    .body(Map.of("success", false, "message", e.getMessage()));
-        }
+        return ResponseEntity.ok(
+                Map.of("success", true, "message", "Profile Saved Successfully")
+        );
     }
 
     /**
@@ -332,7 +348,7 @@ public class UserController {
             @PathVariable String userId) {
 
         return ResponseEntity.ok(
-                userService.getJobSeekerProfile(userId)
+                userQueryService.getJobSeekerProfile(userId)
         );
     }
 
@@ -377,7 +393,7 @@ public class UserController {
     }
     @DeleteMapping("/resume")
     public ResponseEntity<?> deleteResume(@AuthenticationPrincipal Jwt jwt) {
-        userService.deleteResume(jwt.getSubject());
+        userProfileService.deleteResume(jwt.getSubject());
         return ResponseEntity.ok(Map.of("success", true, "message", "Resume deleted successfully"));
     }
     @GetMapping("/cities/search")
@@ -385,7 +401,7 @@ public class UserController {
             @RequestParam String keyword) {
 
         return ResponseEntity.ok(
-                userService.searchCities(
+                userQueryService.searchCities(
                         keyword
                 )
         );
@@ -406,7 +422,7 @@ public class UserController {
             throw new UnauthorizedAccessException("Caller does not match requested resource owner");
         }
 
-        userService.deleteAccount(userId);
+        userProfileService.deleteAccount(userId);
 
         logger.info("Account deleted successfully :: userId={}", userId);
 
@@ -443,9 +459,14 @@ public class UserController {
 
     @GetMapping("/profile-viewers/{userId}")
     public ResponseEntity<List<ProfileViewerDTO>>
-    getProfileViewers(@PathVariable String userId) {
+    getProfileViewers(@PathVariable String userId, @AuthenticationPrincipal Jwt jwt) {
 
-        return ResponseEntity.ok(userService
+        String callerUserId = jwt.getSubject();
+        if (callerUserId == null || !callerUserId.equals(userId)) {
+            throw new UnauthorizedAccessException("Caller does not match requested resource owner");
+        }
+
+        return ResponseEntity.ok(userQueryService
                 .getProfileViewers(userId)
         );
     }

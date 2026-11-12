@@ -17,10 +17,8 @@ public class CandidateShortlist {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     private String recruiterUserId;
-
     private String candidateUserId;
-
     private LocalDateTime shortlistedAt;
+
 }

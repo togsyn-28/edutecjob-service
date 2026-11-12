@@ -9,11 +9,12 @@ import lombok.Setter;
 @Entity
 @Table(name = "machine_expertise")
 public class MachineExpertise {
-    @Id
-    @GeneratedValue(strategy =  GenerationType.IDENTITY)
-    private Long id;
-    @Column(name="expertise_name")
-    private String expertiseName;
 
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Column(name = "expertise_name")
+    private String expertiseName;
     private Boolean active;
+
 }

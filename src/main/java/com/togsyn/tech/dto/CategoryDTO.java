@@ -6,6 +6,6 @@ import lombok.Data;
 public class CategoryDTO {
 
     private String label;
-
     private String tag;
+
 }

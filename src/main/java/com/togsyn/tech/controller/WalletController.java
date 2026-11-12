@@ -107,6 +107,16 @@ public class WalletController {
         );
     }
 
+    // Derived from the caller's OWN wallet currency (never a client-supplied
+    // currency code) — a flat INR-scaled minimum forced foreign-currency
+    // users to recharge far more than they needed, since e.g. $1/€1 is
+    // already worth several times ₹10.
+    @GetMapping("/recharge-minimum")
+    public ResponseEntity<Map<String, Object>> getRechargeMinimum(@AuthenticationPrincipal Jwt jwt) {
+        Long userId = resolveUserId(jwt);
+        return ResponseEntity.ok(walletService.getRechargeMinimum(userId));
+    }
+
 
     @GetMapping("/transactions")
     public ResponseEntity<List<WalletTransaction>> getTransactions(@AuthenticationPrincipal Jwt jwt) {

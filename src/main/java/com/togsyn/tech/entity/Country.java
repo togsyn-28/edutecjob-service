@@ -15,10 +15,9 @@ public class Country {
     private Long id;
     private String countryCode;
     private String countryName;
-
-    @Column(name="dial_code")
+    @Column(name = "dial_code")
     private String dialCode;
-
     @Column(name = "currency_code")
     private String currencyCode;
+
 }

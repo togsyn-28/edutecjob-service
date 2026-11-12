@@ -49,9 +49,10 @@ public class JobSeekerProfileMapper {
             dto.setQualification(modelMapper.map(profile.getQualification(), QualificationDTO.class));
         }
 
-        // categoryId - TODO: clarify source. Entity currently only has `skillId` (Long),
-        // DTO has `categoryId`. Uncomment below once confirmed these represent the same thing:
-        // dto.setCategoryId(profile.getSkillId());
+        // Confirmed: entity's `skillId` and the DTO's `categoryId` represent the
+        // same thing, just renamed across this boundary (see the identical fix
+        // applied to the live GET /users/{userId} path in UserQueryService).
+        dto.setCategoryId(profile.getSkillId());
 
         // Skills - custom mapping needed because subSkill.id/name -> skillId/skillName
         // is a nested rename ModelMapper can't infer safely (and subSkill can be null).

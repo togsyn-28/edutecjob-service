@@ -13,16 +13,13 @@ public class TeacherProfileSkill {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
     @ManyToOne
     @JoinColumn(name = "teacher_profile_id")
     private TeacherProfile teacherProfile;
-
     @ManyToOne
     @JoinColumn(name = "sub_skill_id")
     private SubSkill subSkill;
-
     private Integer yearsOfExperience;
-
     private Boolean primarySkill;
+
 }

@@ -2,7 +2,6 @@ package com.togsyn.tech.controller;
 
 import com.togsyn.tech.entity.Qualification;
 import com.togsyn.tech.repo.QualificationRepository;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +23,6 @@ class QualificationControllerTest {
 
     @Mock
     private QualificationRepository qualificationRepository;
-
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -37,9 +35,6 @@ class QualificationControllerTest {
     @Test
     void getAllQualifications_ShouldReturnAll() throws Exception {
         when(qualificationRepository.findAll()).thenReturn(List.of(new Qualification()));
-
-        mockMvc.perform(get("/api/qualifications"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/qualifications")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
     }
 }

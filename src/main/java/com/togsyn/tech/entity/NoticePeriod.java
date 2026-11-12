@@ -11,14 +11,10 @@ import lombok.Setter;
 public class NoticePeriod {
 
     @Id
-
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-
     private Long id;
-
     @Column(name = "notice_period_name")
-
     private String noticePeriodName;
-
     private Boolean active;
+
 }

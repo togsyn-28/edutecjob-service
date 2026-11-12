@@ -13,9 +13,7 @@ class ClientIpUtilTest {
     void resolveClientIp_ShouldReturnFirstForwardedIp_WhenHeaderHasMultipleValues() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.1, 70.41.3.18, 150.172.238.178");
-
         String result = ClientIpUtil.resolveClientIp(request);
-
         assertThat(result).isEqualTo("203.0.113.1");
     }
 
@@ -23,9 +21,7 @@ class ClientIpUtilTest {
     void resolveClientIp_ShouldTrimWhitespace_AroundFirstIp() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("  203.0.113.1  ,70.41.3.18");
-
         String result = ClientIpUtil.resolveClientIp(request);
-
         assertThat(result).isEqualTo("203.0.113.1");
     }
 
@@ -33,7 +29,6 @@ class ClientIpUtilTest {
     void resolveClientIp_ShouldReturnSingleIp_WhenNoCommaPresent() {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("203.0.113.1");
-
         assertThat(ClientIpUtil.resolveClientIp(request)).isEqualTo("203.0.113.1");
     }
 
@@ -42,9 +37,7 @@ class ClientIpUtilTest {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn(null);
         when(request.getRemoteAddr()).thenReturn("192.168.1.100");
-
         String result = ClientIpUtil.resolveClientIp(request);
-
         assertThat(result).isEqualTo("192.168.1.100");
     }
 
@@ -53,9 +46,7 @@ class ClientIpUtilTest {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("   ");
         when(request.getRemoteAddr()).thenReturn("192.168.1.100");
-
         String result = ClientIpUtil.resolveClientIp(request);
-
         assertThat(result).isEqualTo("192.168.1.100");
     }
 
@@ -64,7 +55,6 @@ class ClientIpUtilTest {
         HttpServletRequest request = mock(HttpServletRequest.class);
         when(request.getHeader("X-Forwarded-For")).thenReturn("");
         when(request.getRemoteAddr()).thenReturn("10.0.0.5");
-
         assertThat(ClientIpUtil.resolveClientIp(request)).isEqualTo("10.0.0.5");
     }
 }

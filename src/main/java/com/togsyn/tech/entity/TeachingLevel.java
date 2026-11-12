@@ -9,11 +9,11 @@ import lombok.Setter;
 @Getter
 @Setter
 public class TeachingLevel {
+
     @Id
-
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-
     private Long id;
     @Column(name = "level_name")
     private String levelName;
+
 }

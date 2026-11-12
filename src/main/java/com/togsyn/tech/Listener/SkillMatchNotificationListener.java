@@ -7,6 +7,7 @@ import com.togsyn.tech.repo.NotificationRepository;
 import com.togsyn.tech.repo.StudentProfileInterestRepository;
 import com.togsyn.tech.repo.TeacherProfileSkillRepository;
 import com.togsyn.tech.repo.UserDetailsRepository;
+import com.togsyn.tech.utility.Constants;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,9 +46,9 @@ public class SkillMatchNotificationListener {
 
         List<UserDetails> matchingUsers;
 
-        if ("TEACHER".equalsIgnoreCase(event.getRole())) {
+        if (Constants.ROLE_TEACHER.equalsIgnoreCase(event.getRole())) {
             matchingUsers = studentProfileInterestRepository.findDistinctUsersBySubSkillIdIn(event.getSubSkillIds());
-        } else if ("STUDENT".equalsIgnoreCase(event.getRole())) {
+        } else if (Constants.ROLE_STUDENT.equalsIgnoreCase(event.getRole())) {
             matchingUsers = teacherProfileSkillRepository.findDistinctUsersBySubSkillIdIn(event.getSubSkillIds());
         } else {
             return;
@@ -60,7 +61,7 @@ public class SkillMatchNotificationListener {
             }
 
             boolean alreadyNotified = userNotificationRepository
-                    .existsByReceiverAndTargetUserAndFlag(existingUser, savedUser, "N");
+                    .existsByReceiverAndTargetUserAndFlag(existingUser, savedUser, Constants.NOTIFICATION_FLAG_UNREAD);
 
             if (alreadyNotified) {
                 continue;
@@ -69,7 +70,7 @@ public class SkillMatchNotificationListener {
             UserNotification notification = new UserNotification();
             notification.setReceiver(existingUser);
             notification.setTargetUser(savedUser);
-            notification.setFlag("N");
+            notification.setFlag(Constants.NOTIFICATION_FLAG_UNREAD);
             // message stays null on purpose — frontend's !notification.message
             // branch renders the "matching your skill" text using targetUser's role
             userNotificationRepository.save(notification);

@@ -1,10 +1,18 @@
 package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.*;
-import com.togsyn.tech.entity.CandidateShortlist;
 import com.togsyn.tech.entity.CategoryField;
 import com.togsyn.tech.exception.UnauthorizedAccessException;
-import com.togsyn.tech.service.CategoryFieldService;
+import com.togsyn.tech.service.CandidateMatchingService;
+import com.togsyn.tech.service.ContactUnlockService;
+import com.togsyn.tech.service.JobApplicationService;
+import com.togsyn.tech.service.JobSeekerDynamicDataService;
+import com.togsyn.tech.service.JobService;
+import com.togsyn.tech.service.ProfileStatusService;
+import com.togsyn.tech.service.ReferenceDataService;
+import com.togsyn.tech.service.ShortlistService;
+import com.togsyn.tech.utility.Constants;
+import com.togsyn.tech.utility.KeycloakRoleMapper;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,14 +33,48 @@ public class CategoryFieldController {
 
     private static final Logger log = LoggerFactory.getLogger(CategoryFieldController.class);
 
-    private final CategoryFieldService categoryFieldService;
+    // Job creation/management was previously gated only by ownership
+    // (see JobService's "Caller does not own this job" checks) -- correct
+    // for preventing one recruiter tampering with another's job, but it
+    // never verified the caller held the Recruiter role in the first
+    // place, so any authenticated user of any role could call
+    // POST /category-fields/job and become the "owner" of a brand-new
+    // job. KeycloakRoleMapper is the existing, proven DB-role-code ->
+    // Keycloak-realm-role-name normalizer (already used at signup-time
+    // role assignment) -- reused here rather than hardcoding "recruiter"
+    // a second time.
+    private static final String RECRUITER_KEYCLOAK_ROLE =
+            KeycloakRoleMapper.toKeycloakRoleName(Constants.ROLE_CODE_RECRUITER);
+
+    private final ReferenceDataService referenceDataService;
+    private final JobService jobService;
+    private final JobApplicationService jobApplicationService;
+    private final CandidateMatchingService candidateMatchingService;
+    private final ShortlistService shortlistService;
+    private final ContactUnlockService contactUnlockService;
+    private final JobSeekerDynamicDataService jobSeekerDynamicDataService;
+    private final ProfileStatusService profileStatusService;
     private final TeachingLevelRepository teachingLevelRepository;
 
     public CategoryFieldController(
-            CategoryFieldService categoryFieldService,
+            ReferenceDataService referenceDataService,
+            JobService jobService,
+            JobApplicationService jobApplicationService,
+            CandidateMatchingService candidateMatchingService,
+            ShortlistService shortlistService,
+            ContactUnlockService contactUnlockService,
+            JobSeekerDynamicDataService jobSeekerDynamicDataService,
+            ProfileStatusService profileStatusService,
             TeachingLevelRepository teachingLevelRepository) {
 
-        this.categoryFieldService = categoryFieldService;
+        this.referenceDataService = referenceDataService;
+        this.jobService = jobService;
+        this.jobApplicationService = jobApplicationService;
+        this.candidateMatchingService = candidateMatchingService;
+        this.shortlistService = shortlistService;
+        this.contactUnlockService = contactUnlockService;
+        this.jobSeekerDynamicDataService = jobSeekerDynamicDataService;
+        this.profileStatusService = profileStatusService;
         this.teachingLevelRepository = teachingLevelRepository;
     }
 
@@ -42,7 +84,7 @@ public class CategoryFieldController {
 
         log.debug("Fetching category fields :: skillId={}", skillId);
 
-        List<CategoryField> fields = categoryFieldService.getCategoryFields(skillId);
+        List<CategoryField> fields = referenceDataService.getCategoryFields(skillId);
 
         log.debug("Category fields fetched :: skillId={} count={}", skillId, fields.size());
 
@@ -57,7 +99,7 @@ public class CategoryFieldController {
         String callerUserId = jwt.getSubject();
         log.info("Save dynamic data requested :: caller={} skillId={}", callerUserId, dto.getSkillId());
 
-        categoryFieldService.saveDynamicData(dto, callerUserId);
+        jobSeekerDynamicDataService.saveDynamicData(dto, callerUserId);
 
         log.info("Dynamic data saved successfully :: caller={} skillId={}", callerUserId, dto.getSkillId());
 
@@ -69,14 +111,16 @@ public class CategoryFieldController {
     @GetMapping("/dynamic-data/{userId}/{skillId}")
     public ResponseEntity<?> getDynamicData(
             @PathVariable String userId,
-            @PathVariable Long skillId) {
+            @PathVariable Long skillId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        log.debug("Fetching dynamic data :: userId={} skillId={}", userId, skillId);
+        log.debug("Fetching dynamic data :: caller={} userId={} skillId={}", jwt.getSubject(), userId, skillId);
 
         return ResponseEntity.ok(
-                categoryFieldService.getDynamicData(
+                jobSeekerDynamicDataService.getDynamicData(
                         userId,
-                        skillId
+                        skillId,
+                        jwt.getSubject()
                 )
         );
     }
@@ -88,7 +132,7 @@ public class CategoryFieldController {
         log.debug("Fetching recruiter category fields :: skillId={}", skillId);
 
         return ResponseEntity.ok(
-                categoryFieldService
+                referenceDataService
                         .getRecruiterCategoryFields(
                                 skillId
                         )
@@ -101,10 +145,12 @@ public class CategoryFieldController {
             @RequestBody JobDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
 
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
+
         String callerUserId = jwt.getSubject();
         log.info("Job save requested :: caller={} jobId={}", callerUserId, dto.getId());
 
-        Long jobId = categoryFieldService.saveJob(dto, callerUserId);
+        Long jobId = jobService.saveJob(dto, callerUserId);
 
         log.info("Job saved successfully :: caller={} jobId={}", callerUserId, jobId);
 
@@ -114,14 +160,17 @@ public class CategoryFieldController {
 
     @PostMapping("/job-dynamic-data")
     public ResponseEntity<?> saveJobDynamicData(
+            @Valid
             @RequestBody
-            JobDynamicRequirementDTO dto) {
+            JobDynamicRequirementDTO dto,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        log.info("Save job dynamic requirements requested :: jobId={}", dto.getJobId());
+        String callerUserId = jwt.getSubject();
+        log.info("Save job dynamic requirements requested :: caller={} jobId={}", callerUserId, dto.getJobId());
 
-        categoryFieldService.saveJobDynamicRequirements(dto);
+        jobService.saveJobDynamicRequirements(dto, callerUserId);
 
-        log.info("Job dynamic requirements saved successfully :: jobId={}", dto.getJobId());
+        log.info("Job dynamic requirements saved successfully :: caller={} jobId={}", callerUserId, dto.getJobId());
 
         return ResponseEntity.ok(
                 Map.of(
@@ -138,7 +187,7 @@ public class CategoryFieldController {
         log.debug("Fetching job dynamic requirements for display :: jobId={}", jobId);
 
         return ResponseEntity.ok(
-                categoryFieldService
+                jobService
                         .getJobDynamicRequirementsDisplay(jobId)
         );
 
@@ -151,7 +200,7 @@ public class CategoryFieldController {
         log.debug("Fetching job dynamic requirements :: jobId={}", jobId);
 
         return ResponseEntity.ok(
-                categoryFieldService
+                jobService
                         .getJobDynamicRequirements(
                                 jobId
                         )
@@ -161,7 +210,7 @@ public class CategoryFieldController {
     @GetMapping("/recruiter-jobs")
     public ResponseEntity<?> getJobs(@AuthenticationPrincipal Jwt jwt) {
         log.debug("Fetching recruiter jobs :: caller={}", jwt.getSubject());
-        return ResponseEntity.ok(categoryFieldService.getJobs(jwt.getSubject()));
+        return ResponseEntity.ok(jobService.getJobs(jwt.getSubject()));
     }
 
     @GetMapping("/job/{jobId}")
@@ -171,20 +220,20 @@ public class CategoryFieldController {
         log.debug("Fetching job details :: jobId={}", jobId);
 
         return ResponseEntity.ok(
-                categoryFieldService.getJob(jobId)
+                jobService.getJob(jobId)
         );
     }
 
     @GetMapping("/job-count")
     public ResponseEntity<?> getJobCount(@AuthenticationPrincipal Jwt jwt) {
         log.debug("Fetching job count :: caller={}", jwt.getSubject());
-        return ResponseEntity.ok(Map.of("count", categoryFieldService.getJobCount(jwt.getSubject())));
+        return ResponseEntity.ok(Map.of("count", jobService.getJobCount(jwt.getSubject())));
     }
 
     @GetMapping("/applicants-count")
     public ResponseEntity<?> getApplicantsCount(@AuthenticationPrincipal Jwt jwt) {
         log.debug("Fetching applicants count :: caller={}", jwt.getSubject());
-        return ResponseEntity.ok(Map.of("count", categoryFieldService.getApplicantsCount(jwt.getSubject())));
+        return ResponseEntity.ok(Map.of("count", jobApplicationService.getApplicantsCount(jwt.getSubject())));
     }
 
     @GetMapping("/matching-candidates")
@@ -196,18 +245,23 @@ public class CategoryFieldController {
             @RequestParam(required = false) String experienceRange,
             @RequestParam(required = false) String profileUpdated,
             @RequestParam(required = false) Long noticePeriodId,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) Long minSalary,
+            @RequestParam(required = false) Long maxSalary,
+            @RequestParam(required = false) List<String> employmentType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size,
             @AuthenticationPrincipal Jwt jwt) {
 
         String callerUserId = jwt.getSubject();
+        size = Math.min(size, Constants.MAX_PAGE_SIZE);
 
-        log.info("Matching-candidates requested :: caller={} jobId={} page={} size={}",
-                callerUserId, jobId, page, size);
+        log.info("Matching-candidates requested :: caller={} jobId={} categoryId={} page={} size={}",
+                callerUserId, jobId, categoryId, page, size);
 
-        List<Map<String, Object>> result = categoryFieldService.getMatchingCandidates(
+        List<Map<String, Object>> result = candidateMatchingService.getMatchingCandidates(
                 callerUserId, jobId, skills, locations, experienceRange,
-                profileUpdated, noticePeriodId, page, size);
+                profileUpdated, noticePeriodId, categoryId, minSalary, maxSalary, employmentType, page, size);
 
         log.debug("Matching-candidates resolved :: caller={} resultCount={}", callerUserId, result.size());
 
@@ -217,7 +271,7 @@ public class CategoryFieldController {
     @GetMapping("/applied-jobs")
     public ResponseEntity<?> getAppliedJobs(@AuthenticationPrincipal Jwt jwt) {
         log.debug("Fetching applied jobs :: caller={}", jwt.getSubject());
-        return ResponseEntity.ok(categoryFieldService.getAppliedJobs(jwt.getSubject()));
+        return ResponseEntity.ok(jobApplicationService.getAppliedJobs(jwt.getSubject()));
     }
 
     @GetMapping("/job-applicants/{jobId}")
@@ -227,7 +281,7 @@ public class CategoryFieldController {
 
         log.debug("Fetching applicants :: caller={} jobId={}", jwt.getSubject(), jobId);
 
-        return ResponseEntity.ok(categoryFieldService.getApplicants(jobId, jwt.getSubject()));
+        return ResponseEntity.ok(jobApplicationService.getApplicants(jobId, jwt.getSubject()));
     }
 
     @PutMapping("/job/activate/{jobId}")
@@ -235,10 +289,12 @@ public class CategoryFieldController {
             @PathVariable Long jobId,
             @AuthenticationPrincipal Jwt jwt) {
 
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
+
         String callerUserId = jwt.getSubject();
         log.info("Job activation requested :: caller={} jobId={}", callerUserId, jobId);
 
-        categoryFieldService.activateJob(jobId, callerUserId);
+        jobService.activateJob(jobId, callerUserId);
 
         log.info("Job activated successfully :: caller={} jobId={}", callerUserId, jobId);
 
@@ -250,14 +306,33 @@ public class CategoryFieldController {
             @PathVariable Long jobId,
             @AuthenticationPrincipal Jwt jwt) {
 
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
+
         String callerUserId = jwt.getSubject();
         log.info("Job deactivation requested :: caller={} jobId={}", callerUserId, jobId);
 
-        categoryFieldService.deactivateJob(jobId, callerUserId);
+        jobService.deactivateJob(jobId, callerUserId);
 
         log.info("Job deactivated successfully :: caller={} jobId={}", callerUserId, jobId);
 
         return ResponseEntity.ok(Map.of("message", "Job Deactivated Successfully"));
+    }
+
+    @DeleteMapping("/job/{jobId}")
+    public ResponseEntity<?> deleteJob(
+            @PathVariable Long jobId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
+
+        String callerUserId = jwt.getSubject();
+        log.info("Job deletion requested :: caller={} jobId={}", callerUserId, jobId);
+
+        jobService.deleteJob(jobId, callerUserId);
+
+        log.info("Job deleted successfully :: caller={} jobId={}", callerUserId, jobId);
+
+        return ResponseEntity.ok(Map.of("message", "Job Deleted Successfully"));
     }
 
     @PutMapping("/profile/status")
@@ -272,7 +347,7 @@ public class CategoryFieldController {
 
 //        verifyCallerHasRole(jwt, dto.getRole());
 
-        categoryFieldService.updateProfileStatus(callerUserId, dto);
+        profileStatusService.updateProfileStatus(callerUserId, dto);
 
         log.info("Profile status updated successfully :: userId={}", callerUserId);
 
@@ -307,7 +382,7 @@ public class CategoryFieldController {
 
         log.info("Candidate profile view requested :: recruiter={} profileId={}", recruiterUserId, profileId);
 
-        Map<String, Object> profile = categoryFieldService.getCandidateProfile(profileId, recruiterUserId);
+        Map<String, Object> profile = candidateMatchingService.getCandidateProfile(profileId, recruiterUserId);
 
         log.debug("Candidate profile resolved :: recruiter={} profileId={}", recruiterUserId, profileId);
 
@@ -316,12 +391,13 @@ public class CategoryFieldController {
 
     @GetMapping("/selected-category/{userId}")
     public ResponseEntity<?> getSelectedCategory(
-            @PathVariable String userId) {
+            @PathVariable String userId,
+            @AuthenticationPrincipal Jwt jwt) {
 
-        log.debug("Fetching selected category :: userId={}", userId);
+        log.debug("Fetching selected category :: caller={} userId={}", jwt.getSubject(), userId);
 
         return ResponseEntity.ok(
-                categoryFieldService.getSelectedCategory(userId)
+                jobSeekerDynamicDataService.getSelectedCategory(userId, jwt.getSubject())
         );
     }
 
@@ -335,7 +411,7 @@ public class CategoryFieldController {
 
         log.info("Apply-job requested :: caller={} jobId={}", callerUserId, dto.getJobId());
 
-        String result = categoryFieldService.applyJob(dto.getJobId(), callerUserId);
+        String result = jobApplicationService.applyJob(dto.getJobId(), callerUserId);
 
         log.info("Apply-job result :: caller={} jobId={} result={}", callerUserId, dto.getJobId(), result);
 
@@ -353,12 +429,25 @@ public class CategoryFieldController {
     }
 
     @GetMapping("/companies")
-    public ResponseEntity<?> getCompanies() {
+    public ResponseEntity<?> getCompanies(
+            @RequestParam(required = false) Long skillId) {
 
-        log.debug("Fetching companies");
+        log.debug("Fetching companies :: skillId={}", skillId);
 
         return ResponseEntity.ok(
-                categoryFieldService.getCompanies()
+                referenceDataService.getCompanies(skillId)
+        );
+    }
+
+    @PostMapping("/companies")
+    public ResponseEntity<?> createCompany(
+            @Valid
+            @RequestBody CreateCompanyRequestDTO dto) {
+
+        log.info("CreateCompany :: name={} skillId={}", dto.getCompanyName(), dto.getSkillId());
+
+        return ResponseEntity.ok(
+                referenceDataService.createCompany(dto.getCompanyName(), dto.getSkillId())
         );
     }
 
@@ -368,7 +457,7 @@ public class CategoryFieldController {
         log.debug("Fetching notice periods");
 
         return ResponseEntity.ok(
-                categoryFieldService.getNoticePeriods()
+                referenceDataService.getNoticePeriods()
         );
     }
 
@@ -378,7 +467,7 @@ public class CategoryFieldController {
         log.debug("Fetching license types");
 
         return ResponseEntity.ok(
-                categoryFieldService.getLicenseTypes()
+                referenceDataService.getLicenseTypes()
         );
     }
 
@@ -388,7 +477,7 @@ public class CategoryFieldController {
         log.debug("Fetching vehicle types");
 
         return ResponseEntity.ok(
-                categoryFieldService.getVehicleTypes()
+                referenceDataService.getVehicleTypes()
         );
     }
 
@@ -398,7 +487,7 @@ public class CategoryFieldController {
         log.debug("Fetching medical qualifications");
 
         return ResponseEntity.ok(
-                categoryFieldService.getMedicalQualifications()
+                referenceDataService.getMedicalQualifications()
 
         );
     }
@@ -409,7 +498,7 @@ public class CategoryFieldController {
         log.debug("Fetching medical specializations");
 
         return ResponseEntity.ok(
-                categoryFieldService.getMedicalSecialization()
+                referenceDataService.getMedicalSecialization()
 
         );
     }
@@ -424,7 +513,7 @@ public class CategoryFieldController {
             List<String> locations,
 
             @RequestParam(required = false)
-            String employmentType,
+            List<String> employmentType,
 
             @RequestParam(required = false)
             List<String> skills,
@@ -439,7 +528,7 @@ public class CategoryFieldController {
             String salaryRange,
 
             @RequestParam(required = false)
-            String workMode,
+            List<String> workMode,
 
             @RequestParam(required = false)
             Long categoryId,
@@ -453,10 +542,12 @@ public class CategoryFieldController {
             @RequestParam(defaultValue = "10")
             int size) {
 
+        size = Math.min(size, Constants.MAX_PAGE_SIZE);
+
         log.info("All-jobs search requested :: searchText={} categoryId={} userId={} page={} size={}",
                 searchText, categoryId, userId, page, size);
 
-        List<JobSearchResponseDTO> result = categoryFieldService.getAllJobs(
+        List<JobSearchResponseDTO> result = jobService.getAllJobs(
                 searchText,
                 locations,
                 employmentType,
@@ -482,12 +573,14 @@ public class CategoryFieldController {
             @RequestBody SaveJobDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
 
-        log.info("Save-job (bookmark) requested :: userId={} jobId={}", dto.getUserId(), dto.getJobId());
+        String callerUserId = jwt.getSubject();
 
-        String result = categoryFieldService.saveJob(dto);
+        log.info("Save-job (bookmark) requested :: userId={} jobId={}", callerUserId, dto.getJobId());
+
+        String result = jobService.saveJob(dto, callerUserId);
 
         log.info("Save-job (bookmark) result :: userId={} jobId={} result={}",
-                dto.getUserId(), dto.getJobId(), result);
+                callerUserId, dto.getJobId(), result);
 
         return ResponseEntity.ok(result);
 
@@ -496,7 +589,23 @@ public class CategoryFieldController {
     @GetMapping("/saved-jobs")
     public ResponseEntity<?> getSavedJobs(@AuthenticationPrincipal Jwt jwt) {
         log.debug("Fetching saved jobs :: caller={}", jwt.getSubject());
-        return ResponseEntity.ok(categoryFieldService.getSavedJobs(jwt.getSubject()));
+        return ResponseEntity.ok(jobService.getSavedJobs(jwt.getSubject()));
+    }
+
+    @DeleteMapping("/saved-jobs/{jobId}")
+    public ResponseEntity<?> unsaveJob(
+            @PathVariable String jobId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+
+        log.info("Unsave-job requested :: userId={} jobId={}", callerUserId, jobId);
+
+        String result = jobService.unsaveJob(jobId, callerUserId);
+
+        log.info("Unsave-job result :: userId={} jobId={} result={}", callerUserId, jobId, result);
+
+        return ResponseEntity.ok(result);
     }
 
 
@@ -519,12 +628,21 @@ public class CategoryFieldController {
         log.info("UnlockContact :: caller={} unlocking candidate={}", callerUserId, dto.getCandidateUserId());
 
         Map<String, Object> response = new HashMap<>();
-        response.put("message", categoryFieldService.unlockContact(callerUserId, dto.getCandidateUserId()));
+        response.put("message", contactUnlockService.unlockContact(callerUserId, dto.getCandidateUserId()));
 
         log.info("UnlockContact completed :: caller={} candidate={} result={}",
                 callerUserId, dto.getCandidateUserId(), response.get("message"));
 
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/unlock-cost")
+    public ResponseEntity<ViewCostResponseDTO> getUnlockCost(
+            @RequestParam String candidateUserId,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String callerUserId = jwt.getSubject();
+        return ResponseEntity.ok(contactUnlockService.getUnlockCost(callerUserId, candidateUserId));
     }
 
     @GetMapping("/contact-unlocked")
@@ -535,7 +653,7 @@ public class CategoryFieldController {
         log.debug("Checking contact-unlocked status :: caller={} candidate={}", jwt.getSubject(), candidateUserId);
 
         return ResponseEntity.ok(
-                categoryFieldService.isContactUnlocked(jwt.getSubject(), candidateUserId)
+                contactUnlockService.isContactUnlocked(jwt.getSubject(), candidateUserId)
         );
     }
 
@@ -545,7 +663,7 @@ public class CategoryFieldController {
         log.debug("Fetching machine expertise list");
 
         return ResponseEntity.ok(
-                categoryFieldService.getMachineExpertise()
+                referenceDataService.getMachineExpertise()
         );
     }
 
@@ -555,7 +673,7 @@ public class CategoryFieldController {
         log.debug("Fetching quality standards list");
 
         return ResponseEntity.ok(
-                categoryFieldService.getQualityStandards()
+                referenceDataService.getQualityStandards()
         );
     }
 
@@ -565,7 +683,7 @@ public class CategoryFieldController {
         log.debug("Fetching safety certifications list");
 
         return ResponseEntity.ok(
-                categoryFieldService.getSafetyCertifications()
+                referenceDataService.getSafetyCertifications()
         );
     }
 
@@ -576,7 +694,7 @@ public class CategoryFieldController {
         log.debug("Fetching production line types");
 
         return ResponseEntity.ok(
-                categoryFieldService.getProductionLineTypes()
+                referenceDataService.getProductionLineTypes()
         );
     }
 
@@ -586,7 +704,7 @@ public class CategoryFieldController {
         log.debug("Fetching sales domain expertise");
 
         return ResponseEntity.ok(
-                categoryFieldService
+                referenceDataService
                         .getSalesDomainExpertise()
         );
     }
@@ -597,7 +715,7 @@ public class CategoryFieldController {
         log.debug("Fetching marketing tools");
 
         return ResponseEntity.ok(
-                categoryFieldService
+                referenceDataService
                         .getMarketingTools()
         );
     }
@@ -608,7 +726,7 @@ public class CategoryFieldController {
         log.debug("Fetching preferred sales types");
 
         return ResponseEntity.ok(
-                categoryFieldService
+                referenceDataService
                         .getPreferredSalesTypes()
         );
     }
@@ -616,55 +734,55 @@ public class CategoryFieldController {
     @GetMapping("/finance-domain-expertise")
     public ResponseEntity<?> getFinanceDomainExpertise() {
         log.debug("Fetching finance domain expertise");
-        return ResponseEntity.ok(categoryFieldService.getFinanceDomainExpertise());
+        return ResponseEntity.ok(referenceDataService.getFinanceDomainExpertise());
     }
 
 
     @GetMapping("/finance-certifications")
     public ResponseEntity<?> getFinanceCertifications() {
         log.debug("Fetching finance certifications");
-        return ResponseEntity.ok(categoryFieldService.getFinanceCertifications());
+        return ResponseEntity.ok(referenceDataService.getFinanceCertifications());
     }
 
 
     @GetMapping("/finance-software")
     public ResponseEntity<?> getFinanceSoftware() {
         log.debug("Fetching finance software list");
-        return ResponseEntity.ok(categoryFieldService.getFinanceSoftware());
+        return ResponseEntity.ok(referenceDataService.getFinanceSoftware());
     }
 
     @GetMapping("/competitive-exams")
     public ResponseEntity<?> getCompetitiveExams() {
         log.debug("Fetching competitive exams");
-        return ResponseEntity.ok(categoryFieldService.getCompetitiveExams());
+        return ResponseEntity.ok(referenceDataService.getCompetitiveExams());
     }
 
     @GetMapping("/government-job-categories")
     public ResponseEntity<?> getGovernmentJobCategories() {
         log.debug("Fetching government job categories");
-        return ResponseEntity.ok(categoryFieldService.getGovernmentJobCategories());
+        return ResponseEntity.ok(referenceDataService.getGovernmentJobCategories());
     }
 
     @GetMapping("/hospitality-domains")
     public ResponseEntity<?> getHospitalityDomains() {
         log.debug("Fetching hospitality domains");
-        return ResponseEntity.ok(categoryFieldService.getHospitalityDomain());
+        return ResponseEntity.ok(referenceDataService.getHospitalityDomain());
     }
 
     @GetMapping("/hospitality-certifications")
     public ResponseEntity<?> getHospitalityCertifications() {
         log.debug("Fetching hospitality certifications");
-        return ResponseEntity.ok(categoryFieldService.getHospitalityCertifications());
+        return ResponseEntity.ok(referenceDataService.getHospitalityCertifications());
     }
 
     @PostMapping("/master-value")
     public ResponseEntity<?> createMasterValue(
-            @RequestBody MasterValueRequest request
+            @Valid @RequestBody MasterValueRequest request
     ) {
 
         log.info("Master value request received :: type={} value={}", request.getType(), request.getValue());
 
-        Map<String, Object> result = categoryFieldService
+        Map<String, Object> result = referenceDataService
                 .createMasterValue(
                         request
                 );
@@ -678,18 +796,21 @@ public class CategoryFieldController {
 
     @PostMapping("/shortlist")
     public ResponseEntity<String> shortlistCandidate(
-            @RequestBody ShortListRequest request) {
+            @Valid @RequestBody ShortListRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String recruiterUserId = jwt.getSubject();
 
         log.info("Shortlist request received :: recruiter={} candidate={}",
-                request.getRecruiterUserId(), request.getCandidateUserId());
+                recruiterUserId, request.getCandidateUserId());
 
-        String response = categoryFieldService.shortlistCandidate(
-                request.getRecruiterUserId(),
+        String response = shortlistService.shortlistCandidate(
+                recruiterUserId,
                 request.getCandidateUserId()
         );
 
         log.info("Shortlist request result :: recruiter={} candidate={} result={}",
-                request.getRecruiterUserId(), request.getCandidateUserId(), response);
+                recruiterUserId, request.getCandidateUserId(), response);
 
         return ResponseEntity.ok(response);
     }
@@ -697,12 +818,13 @@ public class CategoryFieldController {
     @GetMapping("/shortlisted-count")
     public ResponseEntity<Map<String, Long>>
     getShortlistedCount(
-            @RequestParam String recruiterUserId) {
+            @AuthenticationPrincipal Jwt jwt) {
 
+        String recruiterUserId = jwt.getSubject();
         log.debug("Fetching shortlisted count :: recruiter={}", recruiterUserId);
 
         Long count =
-                categoryFieldService
+                shortlistService
                         .getShortlistedCount(
                                 recruiterUserId);
 
@@ -714,12 +836,13 @@ public class CategoryFieldController {
     @GetMapping("/shortlisted")
     public ResponseEntity<List<ShortlistedCandidateDTO>>
     getShortlistedCandidates(
-            @RequestParam String recruiterUserId) {
+            @AuthenticationPrincipal Jwt jwt) {
 
+        String recruiterUserId = jwt.getSubject();
         log.debug("Fetching shortlisted candidates :: recruiter={}", recruiterUserId);
 
         return ResponseEntity.ok(
-                categoryFieldService
+                shortlistService
                         .getShortlistedCandidates(
                                 recruiterUserId)
         );
@@ -728,18 +851,21 @@ public class CategoryFieldController {
     @DeleteMapping("/remove-shortlist")
     public ResponseEntity<String>
     removeShortlist(
-            @RequestBody ShortListRequest request) {
+            @Valid @RequestBody ShortListRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String recruiterUserId = jwt.getSubject();
 
         log.info("Remove-shortlist requested :: recruiter={} candidate={}",
-                request.getRecruiterUserId(), request.getCandidateUserId());
+                recruiterUserId, request.getCandidateUserId());
 
-        String response = categoryFieldService.removeShortlist(
-                request.getRecruiterUserId(),
+        String response = shortlistService.removeShortlist(
+                recruiterUserId,
                 request.getCandidateUserId()
         );
 
         log.info("Remove-shortlist completed :: recruiter={} candidate={}",
-                request.getRecruiterUserId(), request.getCandidateUserId());
+                recruiterUserId, request.getCandidateUserId());
 
         return ResponseEntity.ok(response);
     }

@@ -2,7 +2,6 @@ package com.togsyn.tech.service;
 
 import com.togsyn.tech.exception.KeycloakException;
 import com.togsyn.tech.utility.KeycloakUtility;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,22 +26,22 @@ import static org.mockito.Mockito.*;
  * wrong realm — see the class-level javadoc in KeycloakService). That
  * responsibility now lives in KeycloakUtility directly, called from
  * AuthService/PasswordResetNotificationService, not here.
- *
+ * <p>
  * KeycloakService's current responsibilities are account deletion and realm
- * role mapping (add/remove), used by UserService.deleteAccount and the
+ * role mapping (add/remove), used by UserProfileService.deleteAccount and the
  * role-assignment Keycloak-then-DB flow. This file tests those instead.
- *
+ * <p>
  * Also note the field name change: the old test set a "realm" field that no
  * longer exists — it's "targetRealm" now.
  */
 @ExtendWith(MockitoExtension.class)
 class KeycloakServiceTest {
 
-    @Mock private KeycloakUtility keycloakUtility;
-    @Mock private RestTemplate restTemplate;
-
+    @Mock
+    private KeycloakUtility keycloakUtility;
+    @Mock
+    private RestTemplate restTemplate;
     private KeycloakService keycloakService;
-
     private static final String BASE_URL = "http://localhost:8084";
     private static final String REALM = "togsyn";
 
@@ -59,94 +58,53 @@ class KeycloakServiceTest {
         role.setName(name);
         return role;
     }
-
     // ---------- deleteUserFromKeycloak ----------
 
     @Test
     void deleteUserFromKeycloak_ShouldCallDeleteEndpoint_WhenSuccessful() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.exchange(
-                eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1"),
-                eq(HttpMethod.DELETE),
-                any(HttpEntity.class),
-                eq(Void.class)))
-                .thenReturn(new ResponseEntity<>(HttpStatus.NO_CONTENT));
-
+        when(restTemplate.exchange(eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1"), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class))).thenReturn(new ResponseEntity<>(HttpStatus.NO_CONTENT));
         keycloakService.deleteUserFromKeycloak("u1");
-
-        verify(restTemplate).exchange(
-                eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1"),
-                eq(HttpMethod.DELETE),
-                any(HttpEntity.class),
-                eq(Void.class));
+        verify(restTemplate).exchange(eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1"), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class));
     }
 
     @Test
     void deleteUserFromKeycloak_ShouldThrowKeycloakException_WhenRestCallFails() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class)))
-                .thenThrow(new RestClientException("connection refused"));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("connection refused"));
         assertThrows(KeycloakException.class, () -> keycloakService.deleteUserFromKeycloak("u1"));
     }
-
     // ---------- addRealmRoleToUser ----------
 
     @Test
     void addRealmRoleToUser_ShouldPostRoleMapping_WhenRoleLookupSucceeds() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-
         KeycloakService.KeycloakRoleRepresentation role = buildRole("role-id-1", "teacher");
-        when(restTemplate.exchange(
-                eq(BASE_URL + "/admin/realms/" + REALM + "/roles/teacher"),
-                eq(HttpMethod.GET),
-                any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
-
+        when(restTemplate.exchange(eq(BASE_URL + "/admin/realms/" + REALM + "/roles/teacher"), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
         keycloakService.addRealmRoleToUser("u1", "teacher");
-
-        verify(restTemplate).exchange(
-                eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1/role-mappings/realm"),
-                eq(HttpMethod.POST),
-                any(HttpEntity.class),
-                eq(Void.class));
+        verify(restTemplate).exchange(eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1/role-mappings/realm"), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class));
     }
 
     @Test
     void addRealmRoleToUser_ShouldThrowKeycloakException_WhenRoleNotFoundInRealm() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>((KeycloakService.KeycloakRoleRepresentation) null, HttpStatus.OK));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>((KeycloakService.KeycloakRoleRepresentation) null, HttpStatus.OK));
         assertThrows(KeycloakException.class, () -> keycloakService.addRealmRoleToUser("u1", "bogus_role"));
-
-        verify(restTemplate, never()).exchange(
-                anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class));
+        verify(restTemplate, never()).exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class));
     }
 
     @Test
     void addRealmRoleToUser_ShouldThrowKeycloakException_WhenRoleBodyHasNullId() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
         KeycloakService.KeycloakRoleRepresentation roleMissingId = buildRole(null, "teacher");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>(roleMissingId, HttpStatus.OK));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>(roleMissingId, HttpStatus.OK));
         assertThrows(KeycloakException.class, () -> keycloakService.addRealmRoleToUser("u1", "teacher"));
     }
 
     @Test
     void addRealmRoleToUser_ShouldThrowKeycloakException_WhenRoleLookupRestCallFails() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenThrow(new RestClientException("timeout"));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenThrow(new RestClientException("timeout"));
         assertThrows(KeycloakException.class, () -> keycloakService.addRealmRoleToUser("u1", "teacher"));
     }
 
@@ -154,60 +112,34 @@ class KeycloakServiceTest {
     void addRealmRoleToUser_ShouldThrowKeycloakException_WhenPostMappingFails() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
         KeycloakService.KeycloakRoleRepresentation role = buildRole("role-id-1", "teacher");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class)))
-                .thenThrow(new RestClientException("500 from Keycloak"));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("500 from Keycloak"));
         assertThrows(KeycloakException.class, () -> keycloakService.addRealmRoleToUser("u1", "teacher"));
     }
-
     // ---------- removeRealmRoleFromUser ----------
 
     @Test
     void removeRealmRoleFromUser_ShouldDeleteRoleMapping_WhenRoleLookupSucceeds() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
         KeycloakService.KeycloakRoleRepresentation role = buildRole("role-id-2", "student");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
         keycloakService.removeRealmRoleFromUser("u1", "student");
-
-        verify(restTemplate).exchange(
-                eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1/role-mappings/realm"),
-                eq(HttpMethod.DELETE),
-                any(HttpEntity.class),
-                eq(Void.class));
+        verify(restTemplate).exchange(eq(BASE_URL + "/admin/realms/" + REALM + "/users/u1/role-mappings/realm"), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class));
     }
 
     @Test
     void removeRealmRoleFromUser_ShouldThrowKeycloakException_WhenDeleteMappingFails() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
         KeycloakService.KeycloakRoleRepresentation role = buildRole("role-id-2", "student");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class)))
-                .thenThrow(new RestClientException("500 from Keycloak"));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>(role, HttpStatus.OK));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.DELETE), any(HttpEntity.class), eq(Void.class))).thenThrow(new RestClientException("500 from Keycloak"));
         assertThrows(KeycloakException.class, () -> keycloakService.removeRealmRoleFromUser("u1", "student"));
     }
 
     @Test
     void removeRealmRoleFromUser_ShouldThrowKeycloakException_WhenRoleNotFoundInRealm() {
         when(keycloakUtility.getAdminToken()).thenReturn("admin-token");
-        when(restTemplate.exchange(
-                anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(KeycloakService.KeycloakRoleRepresentation.class)))
-                .thenReturn(new ResponseEntity<>((KeycloakService.KeycloakRoleRepresentation) null, HttpStatus.OK));
-
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class), eq(KeycloakService.KeycloakRoleRepresentation.class))).thenReturn(new ResponseEntity<>((KeycloakService.KeycloakRoleRepresentation) null, HttpStatus.OK));
         assertThrows(KeycloakException.class, () -> keycloakService.removeRealmRoleFromUser("u1", "bogus_role"));
     }
 }

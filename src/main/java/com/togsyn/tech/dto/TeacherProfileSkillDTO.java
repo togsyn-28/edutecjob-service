@@ -10,12 +10,9 @@ public class TeacherProfileSkillDTO {
     private Long id;
     @NotNull(message = "subSkillId is required for each skill entry")
     private Long subSkillId;
-
     private String subSkillName;
-
     private String skillName;
-
     private Integer yearsOfExperience;
-
     private Boolean primarySkill;
+
 }

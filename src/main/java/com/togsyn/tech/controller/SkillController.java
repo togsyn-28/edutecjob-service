@@ -1,7 +1,12 @@
 package com.togsyn.tech.controller;
 
+import com.togsyn.tech.dto.CreateSkillRequest;
 import com.togsyn.tech.entity.*;
+import com.togsyn.tech.exception.InvalidRequestException;
 import com.togsyn.tech.repo.*;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -31,7 +36,25 @@ public class SkillController {
 
     @GetMapping("/skills")
     public List<Skill> getSkills() {
-        return skillRepository.findAll();
+        return skillRepository.findAllByOrderBySkillNameAsc();
+    }
+
+    // Lets a user unblocked by "my category isn't in the list" create their
+    // own — used by the "Other" option on Post Job. Case-insensitive
+    // uniqueness check so "IT & Software" and "it & software" can't both
+    // exist; the resulting category is immediately visible everywhere else
+    // that reads from skills (Post Job, Candidate Search, More Information)
+    // since it's the same table, no separate approval step.
+    @PostMapping("/skills")
+    public ResponseEntity<Skill> createSkill(@Valid @RequestBody CreateSkillRequest request) {
+        String trimmedName = request.getSkillName().trim();
+        skillRepository.findBySkillNameIgnoreCase(trimmedName).ifPresent(existing -> {
+            throw new InvalidRequestException("\"" + trimmedName + "\" already exists as a category. Please select it from the list instead.");
+        });
+        Skill skill = new Skill();
+        skill.setSkillName(trimmedName);
+        Skill saved = skillRepository.save(skill);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
     @GetMapping("/skills/{skillId}/subskills")
     public List<SubSkill> getSubSkills(@PathVariable Long skillId) {

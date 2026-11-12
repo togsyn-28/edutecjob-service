@@ -7,14 +7,14 @@ import lombok.Setter;
 @Entity
 @Getter
 @Setter
-@Table(name="finance_software")
+@Table(name = "finance_software")
 public class FinanceSoftware {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-
-    @Column(name="finance_software_name")
+    @Column(name = "finance_software_name")
     private String financeSoftwareName;
-
     private Boolean active;
+
 }

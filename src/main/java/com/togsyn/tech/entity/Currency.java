@@ -20,10 +20,9 @@ public class Currency {
     @Id
     @Column(name = "currency_code")
     private String currencyCode;
-
     @Column(name = "symbol")
     private String symbol;
-
     @Column(name = "display_name")
     private String displayName;
+
 }

@@ -9,7 +9,9 @@ import lombok.Setter;
 @Setter
 @Data
 public class ApplyJobDTO {
+
     @NotNull(message = "Job ID is required")
     private Long jobId;
     private String userId;
+
 }
