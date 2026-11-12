@@ -139,6 +139,37 @@ class SignUpServiceTest {
     }
 
     @Test
+    void signup_ShouldPersistUtmAttribution_WhenPresentOnRequest() {
+        mockHappyPathUpToKeycloak();
+        request.setSignupSource("instagram");
+        request.setSignupMedium("social");
+        request.setSignupCampaign("launch-2026");
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        signUpService.signup(request);
+        ArgumentCaptor<UserDetails> userCaptor = ArgumentCaptor.forClass(UserDetails.class);
+        verify(userDetailsRepository).save(userCaptor.capture());
+        UserDetails saved = userCaptor.getValue();
+        assertThat(saved.getSignupSource()).isEqualTo("instagram");
+        assertThat(saved.getSignupMedium()).isEqualTo("social");
+        assertThat(saved.getSignupCampaign()).isEqualTo("launch-2026");
+    }
+
+    @Test
+    void signup_ShouldLeaveUtmAttributionNull_WhenAbsentFromRequest() {
+        // A direct visit (no UTM parameters) must not synthesize values --
+        // null stays null, distinguishable from an explicit "direct" tag.
+        mockHappyPathUpToKeycloak();
+        when(userDetailsRepository.save(any(UserDetails.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        signUpService.signup(request);
+        ArgumentCaptor<UserDetails> userCaptor = ArgumentCaptor.forClass(UserDetails.class);
+        verify(userDetailsRepository).save(userCaptor.capture());
+        UserDetails saved = userCaptor.getValue();
+        assertThat(saved.getSignupSource()).isNull();
+        assertThat(saved.getSignupMedium()).isNull();
+        assertThat(saved.getSignupCampaign()).isNull();
+    }
+
+    @Test
     void signup_ShouldDeduplicateRoles_WhenDuplicateRoleCodesProvided() {
         request.setRole(List.of("STUDENT", "STUDENT"));
         mockHappyPathUpToKeycloak();

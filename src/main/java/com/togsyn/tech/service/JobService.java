@@ -78,6 +78,7 @@ public class JobService {
     @Transactional
     public Long saveJob(JobDTO dto, String callerUserId) {
         log.info("Saving job :: caller={} jobId={}", callerUserId, dto.getId());
+        boolean isNewPosting = dto.getId() == null;
         Job job;
         if (dto.getId() != null) {
             job = jobRepository.findById(dto.getId()).orElseThrow(() -> {
@@ -109,6 +110,11 @@ public class JobService {
         job.setDescription(dto.getDescription());
         Job savedJob = jobRepository.save(job);
         log.info("Job saved successfully :: caller={} jobId={}", callerUserId, savedJob.getId());
+        if (isNewPosting) {
+            // Funnel visibility (launch-readiness Priority 6) -- only a
+            // genuine new posting counts, not an edit of an existing one.
+            log.info("FUNNEL_EVENT event=JOB_POSTING_CREATED jobId={} createdBy={}", savedJob.getId(), callerUserId);
+        }
         return savedJob.getId();
     }
 

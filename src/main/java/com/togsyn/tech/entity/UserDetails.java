@@ -67,5 +67,16 @@ public class UserDetails {
     // flips this to false for new local signups.
     @Column(name = "email_verification_enforced")
     private Boolean emailVerificationEnforced = true;
+    // Marketing-attribution UTM parameters, captured at signup time from
+    // the landing page's own query string -- null for every account
+    // created before this field existed, and for any signup where no
+    // utm_* parameters were present (a direct visit). See
+    // SignUpService.buildUser() for where these are set.
+    @Column(name = "signup_source")
+    private String signupSource;
+    @Column(name = "signup_medium")
+    private String signupMedium;
+    @Column(name = "signup_campaign")
+    private String signupCampaign;
 
 }

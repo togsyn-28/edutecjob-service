@@ -10,6 +10,7 @@ import com.togsyn.tech.entity.UserDetails;
 import com.togsyn.tech.exception.UserAlreadyExistsException;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.service.AuthService;
+import com.togsyn.tech.service.RateLimitService;
 import com.togsyn.tech.service.SignUpService;
 import com.togsyn.tech.service.UserQueryService;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,13 +51,15 @@ class SignupControllerTest {
     @Mock
     private UserQueryService userQueryService;
     @Mock
+    private RateLimitService rateLimitService;
+    @Mock
     private Jwt mockJwt;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @BeforeEach
     void setUp() {
-        SignupController controller = new SignupController(authService, roleRepository, signUpService, userQueryService);
+        SignupController controller = new SignupController(authService, roleRepository, signUpService, userQueryService, rateLimitService);
         HandlerMethodArgumentResolver jwtResolver = new HandlerMethodArgumentResolver() {
             @Override
             public boolean supportsParameter(MethodParameter parameter) {
@@ -81,6 +84,7 @@ class SignupControllerTest {
         request.setPhone("9999999999");
         request.setMobileCountryId(1L);
         request.setRole(List.of("STUDENT"));
+        when(rateLimitService.tryConsumeSignup(anyString(), anyString())).thenReturn(true);
         doNothing().when(signUpService).signup(any(SignupRequestDTO.class));
         mockMvc.perform(post("/api/auth/signup").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("User registered successfully"));
         verify(signUpService, times(1)).signup(any(SignupRequestDTO.class));
@@ -96,8 +100,50 @@ class SignupControllerTest {
         request.setPhone("9999999999");
         request.setMobileCountryId(1L);
         request.setRole(List.of("STUDENT"));
+        when(rateLimitService.tryConsumeSignup(anyString(), anyString())).thenReturn(true);
         doThrow(new UserAlreadyExistsException("Email already exists")).when(signUpService).signup(any(SignupRequestDTO.class));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/api/auth/signup").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))));
+    }
+
+    // ---------- signup rate limiting (Priority 3) ----------
+
+    @Test
+    void signup_ShouldBlockAndNeverCallService_WhenRateLimitExceeded() {
+        SignupRequestDTO request = new SignupRequestDTO();
+        request.setFirstName("Jane");
+        request.setLastName("Doe");
+        request.setEmail("jane.doe@example.com");
+        request.setPassword("Str0ngP@ss");
+        request.setPhone("9999999999");
+        request.setMobileCountryId(1L);
+        request.setRole(List.of("STUDENT"));
+        when(rateLimitService.tryConsumeSignup(anyString(), anyString())).thenReturn(false);
+
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/api/auth/signup").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))));
+
+        verify(signUpService, never()).signup(any(SignupRequestDTO.class));
+    }
+
+    @Test
+    void signup_ShouldPassRequestEmailAndClientIp_ToRateLimiter() throws Exception {
+        SignupRequestDTO request = new SignupRequestDTO();
+        request.setFirstName("Jane");
+        request.setLastName("Doe");
+        request.setEmail("jane.doe@example.com");
+        request.setPassword("Str0ngP@ss");
+        request.setPhone("9999999999");
+        request.setMobileCountryId(1L);
+        request.setRole(List.of("STUDENT"));
+        when(rateLimitService.tryConsumeSignup(anyString(), anyString())).thenReturn(true);
+        doNothing().when(signUpService).signup(any(SignupRequestDTO.class));
+
+        mockMvc.perform(post("/api/auth/signup").contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request))).andExpect(status().isOk());
+
+        ArgumentCaptor<String> emailCaptor = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> ipCaptor = ArgumentCaptor.forClass(String.class);
+        verify(rateLimitService, times(1)).tryConsumeSignup(emailCaptor.capture(), ipCaptor.capture());
+        assertThat(emailCaptor.getValue()).isEqualTo("jane.doe@example.com");
+        assertThat(ipCaptor.getValue()).isNotNull();
     }
 
     @Test

@@ -9,6 +9,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>, JpaSpecificationExecutor<UserDetails> {
 
@@ -19,4 +21,10 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
     // Grace-period email verification sweep: LOCAL signups that haven't yet
     // been resolved (verified or enforced) and are past the grace cutoff.
     List<UserDetails> findByAuthProviderAndEmailVerificationEnforcedFalseAndCreatedDateBefore(String authProvider, LocalDateTime cutoff);
+
+    // Same role_code lookup pattern as ai-service's UserDetailsRepository.isAspirantRole()/isAdmin()
+    // (identical roles/user_role tables, same shared DB) -- gates GD practice attempts in QuizService.
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM user_role ur JOIN roles r ON r.role_id = ur.role_id "
+            + "WHERE ur.user_id = :userDetailsId AND r.role_code = 'role_aspirant')", nativeQuery = true)
+    boolean isAspirantRole(@Param("userDetailsId") Long userDetailsId);
 }

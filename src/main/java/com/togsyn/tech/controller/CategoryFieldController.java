@@ -12,6 +12,7 @@ import com.togsyn.tech.service.ProfileStatusService;
 import com.togsyn.tech.service.ReferenceDataService;
 import com.togsyn.tech.service.ShortlistService;
 import com.togsyn.tech.utility.Constants;
+import com.togsyn.tech.utility.KeycloakRoleMapper;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,6 +32,19 @@ import java.util.Map;
 public class CategoryFieldController {
 
     private static final Logger log = LoggerFactory.getLogger(CategoryFieldController.class);
+
+    // Job creation/management was previously gated only by ownership
+    // (see JobService's "Caller does not own this job" checks) -- correct
+    // for preventing one recruiter tampering with another's job, but it
+    // never verified the caller held the Recruiter role in the first
+    // place, so any authenticated user of any role could call
+    // POST /category-fields/job and become the "owner" of a brand-new
+    // job. KeycloakRoleMapper is the existing, proven DB-role-code ->
+    // Keycloak-realm-role-name normalizer (already used at signup-time
+    // role assignment) -- reused here rather than hardcoding "recruiter"
+    // a second time.
+    private static final String RECRUITER_KEYCLOAK_ROLE =
+            KeycloakRoleMapper.toKeycloakRoleName(Constants.ROLE_CODE_RECRUITER);
 
     private final ReferenceDataService referenceDataService;
     private final JobService jobService;
@@ -130,6 +144,8 @@ public class CategoryFieldController {
             @Valid
             @RequestBody JobDTO dto,
             @AuthenticationPrincipal Jwt jwt) {
+
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
 
         String callerUserId = jwt.getSubject();
         log.info("Job save requested :: caller={} jobId={}", callerUserId, dto.getId());
@@ -273,6 +289,8 @@ public class CategoryFieldController {
             @PathVariable Long jobId,
             @AuthenticationPrincipal Jwt jwt) {
 
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
+
         String callerUserId = jwt.getSubject();
         log.info("Job activation requested :: caller={} jobId={}", callerUserId, jobId);
 
@@ -288,6 +306,8 @@ public class CategoryFieldController {
             @PathVariable Long jobId,
             @AuthenticationPrincipal Jwt jwt) {
 
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
+
         String callerUserId = jwt.getSubject();
         log.info("Job deactivation requested :: caller={} jobId={}", callerUserId, jobId);
 
@@ -302,6 +322,8 @@ public class CategoryFieldController {
     public ResponseEntity<?> deleteJob(
             @PathVariable Long jobId,
             @AuthenticationPrincipal Jwt jwt) {
+
+        verifyCallerHasRole(jwt, RECRUITER_KEYCLOAK_ROLE);
 
         String callerUserId = jwt.getSubject();
         log.info("Job deletion requested :: caller={} jobId={}", callerUserId, jobId);

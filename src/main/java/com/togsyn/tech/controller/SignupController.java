@@ -4,11 +4,14 @@ import com.togsyn.tech.dto.ForgotPasswordRequest;
 import com.togsyn.tech.dto.RoleDTO;
 import com.togsyn.tech.dto.SignupRequestDTO;
 import com.togsyn.tech.dto.SocialProvisionRequestDTO;
+import com.togsyn.tech.exception.RateLimitExceededException;
 import com.togsyn.tech.repo.RoleRepository;
 import com.togsyn.tech.service.AuthService;
+import com.togsyn.tech.service.RateLimitService;
 import com.togsyn.tech.service.SignUpService;
 import com.togsyn.tech.service.UserQueryService;
 import com.togsyn.tech.utility.ClientIpUtil;
+import com.togsyn.tech.utility.LogMaskingUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -33,9 +36,23 @@ public class SignupController {
     private final RoleRepository roleRepository;
     private final SignUpService signUpService;
     private final UserQueryService userQueryService;
+    private final RateLimitService rateLimitService;
 
+    // Priority-3 launch-readiness fix: signup had no rate limiting at all
+    // (forgot-password and resend-verification-email already did, via the
+    // same RateLimitService) -- a real automated-signup-abuse surface with
+    // paid traffic about to start arriving. Checked before any Keycloak/DB
+    // work happens, same position AuthService's own two rate-limited flows
+    // use. Doesn't change signup's existing "email already exists"
+    // behavior or response shape for a legitimate request within budget.
     @PostMapping("/signup")
-    public ResponseEntity<?> signup(@Valid @RequestBody SignupRequestDTO request) {
+    public ResponseEntity<?> signup(@Valid @RequestBody SignupRequestDTO request, HttpServletRequest httpRequest) {
+        String clientIp = ClientIpUtil.resolveClientIp(httpRequest);
+        String maskedEmail = LogMaskingUtil.maskEmail(request.getEmail());
+        if (!rateLimitService.tryConsumeSignup(request.getEmail(), clientIp)) {
+            logger.warn("Signup rate limit exceeded. email={}, ip={}", maskedEmail, clientIp);
+            throw new RateLimitExceededException("Too many signup attempts. Please try again later.");
+        }
         signUpService.signup(request);
         return ResponseEntity.ok(Map.of("message", "User registered successfully"));
     }

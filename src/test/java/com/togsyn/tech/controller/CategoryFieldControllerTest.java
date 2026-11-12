@@ -83,6 +83,12 @@ class CategoryFieldControllerTest {
     private void stubJwtSubject() {
         when(mockJwt.getSubject()).thenReturn(CALLER_ID);
     }
+
+    @SuppressWarnings("unchecked")
+    private void stubCallerRoles(String... keycloakRoleNames) {
+        when(mockJwt.getClaim("realm_access"))
+                .thenReturn((Map<String, Object>) (Map<String, ?>) Map.of("roles", List.of(keycloakRoleNames)));
+    }
     // ---------- getCategoryFields ----------
 
     @Test
@@ -122,8 +128,9 @@ class CategoryFieldControllerTest {
     // ---------- saveJob (JobDTO) ----------
 
     @Test
-    void saveJobDto_ShouldReturnJobId() throws Exception {
+    void saveJobDto_ShouldReturnJobId_WhenCallerIsRecruiter() throws Exception {
         stubJwtSubject();
+        stubCallerRoles("recruiter");
         JobDTO dto = new JobDTO();
         dto.setTitle("Backend Engineer");
         dto.setCategoryId(1L);
@@ -139,6 +146,7 @@ class CategoryFieldControllerTest {
     @Test
     void saveJobDto_ShouldPropagateUnauthorizedAccessException_WhenServiceBlocksIDOR() {
         stubJwtSubject();
+        stubCallerRoles("recruiter");
         JobDTO dto = new JobDTO();
         dto.setId(5L);
         dto.setTitle("Backend Engineer");
@@ -148,6 +156,46 @@ class CategoryFieldControllerTest {
         dto.setLocation(List.of("Hyderabad"));
         doThrow(new UnauthorizedAccessException("Caller does not own this job")).when(jobService).saveJob(any(JobDTO.class), eq(CALLER_ID));
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/category-fields/job").contentType("application/json").content(objectMapper.writeValueAsString(dto))));
+    }
+
+    // ---------- saveJob / activateJob / deactivateJob / deleteJob --
+    // Priority-1 fix: these previously had no role check at all, only an
+    // ownership check once a job already existed -- meaning any
+    // authenticated user of any role could create a brand-new job and
+    // become its "owner". Each mutating endpoint now requires the caller's
+    // JWT to carry the Keycloak "recruiter" realm role before the service
+    // is ever called.
+
+    @Test
+    void saveJobDto_ShouldBlockAndNeverCallService_WhenCallerIsNotRecruiter() {
+        stubJwtSubject();
+        stubCallerRoles("job_seeker");
+        JobDTO dto = new JobDTO();
+        dto.setTitle("Backend Engineer");
+        dto.setCategoryId(1L);
+        dto.setCompanyId(2L);
+        dto.setEmploymentType(List.of("FULL_TIME"));
+        dto.setLocation(List.of("Hyderabad"));
+        // UnauthorizedAccessException maps to HTTP 403 via GlobalExceptionHandler
+        // in the real app; this standalone MockMvc setup has no
+        // @ControllerAdvice registered, so it propagates as a raw
+        // exception here -- same pattern the existing IDOR tests below use.
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/category-fields/job").contentType("application/json").content(objectMapper.writeValueAsString(dto))));
+        verify(jobService, never()).saveJob(any(JobDTO.class), anyString());
+    }
+
+    @Test
+    void saveJobDto_ShouldBlock_WhenCallerHasNoRolesAtAll() {
+        stubJwtSubject();
+        when(mockJwt.getClaim("realm_access")).thenReturn(null);
+        JobDTO dto = new JobDTO();
+        dto.setTitle("Backend Engineer");
+        dto.setCategoryId(1L);
+        dto.setCompanyId(2L);
+        dto.setEmploymentType(List.of("FULL_TIME"));
+        dto.setLocation(List.of("Hyderabad"));
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(post("/category-fields/job").contentType("application/json").content(objectMapper.writeValueAsString(dto))));
+        verify(jobService, never()).saveJob(any(JobDTO.class), anyString());
     }
     // ---------- saveJobDynamicData ----------
 
@@ -254,24 +302,63 @@ class CategoryFieldControllerTest {
     }
 
     @Test
-    void activateJob_ShouldReturnOk() throws Exception {
+    void activateJob_ShouldReturnOk_WhenCallerIsRecruiter() throws Exception {
         stubJwtSubject();
+        stubCallerRoles("recruiter");
         doNothing().when(jobService).activateJob(1L, CALLER_ID);
         mockMvc.perform(put("/category-fields/job/activate/1")).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Job Activated Successfully"));
     }
 
     @Test
-    void deactivateJob_ShouldReturnOk() throws Exception {
+    void activateJob_ShouldBlock_WhenCallerIsNotRecruiter() {
         stubJwtSubject();
+        stubCallerRoles("job_seeker");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(put("/category-fields/job/activate/1")));
+        verify(jobService, never()).activateJob(anyLong(), anyString());
+    }
+
+    @Test
+    void deactivateJob_ShouldReturnOk_WhenCallerIsRecruiter() throws Exception {
+        stubJwtSubject();
+        stubCallerRoles("recruiter");
         doNothing().when(jobService).deactivateJob(1L, CALLER_ID);
         mockMvc.perform(put("/category-fields/job/deactivate/1")).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Job Deactivated Successfully"));
     }
 
     @Test
-    void deleteJob_ShouldReturnOk() throws Exception {
+    void deactivateJob_ShouldBlock_WhenCallerIsNotRecruiter() {
         stubJwtSubject();
+        stubCallerRoles("job_seeker");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(put("/category-fields/job/deactivate/1")));
+        verify(jobService, never()).deactivateJob(anyLong(), anyString());
+    }
+
+    @Test
+    void deleteJob_ShouldReturnOk_WhenCallerIsRecruiter() throws Exception {
+        stubJwtSubject();
+        stubCallerRoles("recruiter");
         doNothing().when(jobService).deleteJob(1L, CALLER_ID);
         mockMvc.perform(delete("/category-fields/job/1")).andExpect(status().isOk()).andExpect(jsonPath("$.message").value("Job Deleted Successfully"));
+    }
+
+    @Test
+    void deleteJob_ShouldBlock_WhenCallerIsNotRecruiter() {
+        stubJwtSubject();
+        stubCallerRoles("aspirant");
+        org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> mockMvc.perform(delete("/category-fields/job/1")));
+        verify(jobService, never()).deleteJob(anyLong(), anyString());
+    }
+
+    @Test
+    void deleteJob_ShouldReturnOk_WhenRecruiterRoleIsPresentAlongsideOtherKeycloakRoles() throws Exception {
+        // Keycloak's realm_access.roles list always carries extra built-in
+        // entries (offline_access, uma_authorization, default-roles-...)
+        // regardless of the app role -- verifyCallerHasRole must match by
+        // presence, not by the list being exactly one role.
+        stubJwtSubject();
+        stubCallerRoles("recruiter", "offline_access", "uma_authorization");
+        doNothing().when(jobService).deleteJob(1L, CALLER_ID);
+        mockMvc.perform(delete("/category-fields/job/1")).andExpect(status().isOk());
     }
 
     @Test

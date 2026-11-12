@@ -34,6 +34,13 @@ public class Attempt {
     // real TSLPRB Preliminary Written Test and the founder's explicit call
     // to skip negative-marking logic entirely.
     private Integer score;
+    @Column(name="scoring_mode") private String scoringMode;
+    @Column(name="scoring_policy_id") private String scoringPolicyId;
+    @Column(name="scoring_policy_version") private String scoringPolicyVersion;
+    @Column(name="gd_practice_policy_snapshot",columnDefinition="TEXT")
+    @com.fasterxml.jackson.annotation.JsonIgnore private String gdPracticePolicySnapshot;
+    @Column(name="gd_practice_result_snapshot",columnDefinition="TEXT")
+    @com.fasterxml.jackson.annotation.JsonIgnore private String gdPracticeResultSnapshot;
 
     // Stored as a string column, same convention as Question.section above.
     @Column(name = "status")

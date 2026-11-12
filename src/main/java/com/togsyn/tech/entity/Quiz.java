@@ -16,6 +16,10 @@ public class Quiz {
 
     private String title;
 
+    // Immutable GD form + bank/forms/policy hashes; null for all other exams.
+    @Column(name = "gd_source_binding", columnDefinition = "TEXT")
+    private String gdSourceBinding;
+
     // Server-side authoritative time limit -- the deadline for an Attempt is
     // always computed as Attempt.startedAt + this value, never trusted from
     // the client. See QuizService.

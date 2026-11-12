@@ -35,11 +35,34 @@ public class RateLimitService {
     private final ConcurrentHashMap<String, Deque<Instant>> emailHits = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Deque<Instant>> ipHits = new ConcurrentHashMap<>();
 
+    // Signup (Priority 3 launch-readiness fix) gets its own buckets rather
+    // than sharing tryConsume()'s email/IP maps above -- those are the
+    // forgot-password/resend-verification budget, and a user legitimately
+    // requesting a password reset a few times shouldn't eat into their
+    // ability to register. The per-IP ceiling is deliberately looser than
+    // forgot-password's (20/hour vs 10/hour): a shared network (a school
+    // lab, one office) registering several real accounts in a burst is a
+    // plausible legitimate case for signup specifically, not just abuse.
+    private static final int MAX_SIGNUP_PER_EMAIL = 3;
+    private static final Duration SIGNUP_EMAIL_WINDOW = Duration.ofMinutes(15);
+    private static final int MAX_SIGNUP_PER_IP = 20;
+    private static final Duration SIGNUP_IP_WINDOW = Duration.ofHours(1);
+    private final ConcurrentHashMap<String, Deque<Instant>> signupEmailHits = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Deque<Instant>> signupIpHits = new ConcurrentHashMap<>();
+
     public boolean tryConsume(String email, String clientIp) {
         String emailKey = email == null ? "unknown" : email.trim().toLowerCase();
         String ipKey = clientIp == null ? "unknown" : clientIp;
         boolean emailOk = consume(emailHits, emailKey, MAX_PER_EMAIL, EMAIL_WINDOW);
         boolean ipOk = consume(ipHits, ipKey, MAX_PER_IP, IP_WINDOW);
+        return emailOk && ipOk;
+    }
+
+    public boolean tryConsumeSignup(String email, String clientIp) {
+        String emailKey = email == null ? "unknown" : email.trim().toLowerCase();
+        String ipKey = clientIp == null ? "unknown" : clientIp;
+        boolean emailOk = consume(signupEmailHits, emailKey, MAX_SIGNUP_PER_EMAIL, SIGNUP_EMAIL_WINDOW);
+        boolean ipOk = consume(signupIpHits, ipKey, MAX_SIGNUP_PER_IP, SIGNUP_IP_WINDOW);
         return emailOk && ipOk;
     }
 
@@ -80,8 +103,10 @@ public class RateLimitService {
         int emailRemoved = evictStale(emailHits, cutoff);
         int ipRemoved = evictStale(ipHits, cutoff);
         int roleAssignmentRemoved = evictStale(roleAssignmentHits, cutoff);
-        if (emailRemoved > 0 || ipRemoved > 0 || roleAssignmentRemoved > 0) {
-            logger.info("Rate limiter cleanup removed {} stale email keys, {} stale IP keys, {} stale role-assignment keys", emailRemoved, ipRemoved, roleAssignmentRemoved);
+        int signupEmailRemoved = evictStale(signupEmailHits, cutoff);
+        int signupIpRemoved = evictStale(signupIpHits, cutoff);
+        if (emailRemoved > 0 || ipRemoved > 0 || roleAssignmentRemoved > 0 || signupEmailRemoved > 0 || signupIpRemoved > 0) {
+            logger.info("Rate limiter cleanup removed {} stale email keys, {} stale IP keys, {} stale role-assignment keys, {} stale signup-email keys, {} stale signup-IP keys", emailRemoved, ipRemoved, roleAssignmentRemoved, signupEmailRemoved, signupIpRemoved);
         }
     }
 

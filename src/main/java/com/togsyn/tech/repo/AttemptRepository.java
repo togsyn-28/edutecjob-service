@@ -7,10 +7,15 @@ import java.util.List;
 import java.util.Optional;
 
 public interface AttemptRepository extends JpaRepository<Attempt, Long> {
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select a from Attempt a where a.id = :id")
+    Optional<Attempt> findLockedById(@org.springframework.data.repository.query.Param("id") Long id);
+
     List<Attempt> findByUserDetails_IdOrderByStartedAtDesc(Long userDetailsId);
 
     // "First...OrderByStartedAtDesc" defensively picks the most recent if
     // more than one IN_PROGRESS row somehow exists for the same quiz+user.
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     Optional<Attempt> findFirstByQuiz_IdAndUserDetails_IdAndStatusOrderByStartedAtDesc(Long quizId, Long userDetailsId, String status);
 
     boolean existsByQuiz_IdAndUserDetails_Id(Long quizId, Long userDetailsId);

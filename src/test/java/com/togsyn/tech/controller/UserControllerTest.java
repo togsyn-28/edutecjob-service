@@ -5,6 +5,7 @@ import com.togsyn.tech.dto.*;
 import com.togsyn.tech.entity.JobSeekerProfile;
 import com.togsyn.tech.entity.Role;
 import com.togsyn.tech.entity.Skill;
+import com.togsyn.tech.exception.GlobalExceptionHandler;
 import com.togsyn.tech.exception.InvalidRequestException;
 import com.togsyn.tech.exception.ProfileNotFoundException;
 import com.togsyn.tech.exception.RateLimitExceededException;
@@ -419,5 +420,58 @@ class UserControllerTest {
         Exception ex = assertThrows(Exception.class, () -> mockMvc.perform(get("/users/profile-viewers/u1")));
         assertThat(ex.getCause()).isInstanceOf(UnauthorizedAccessException.class);
         verify(userQueryService, never()).getProfileViewers(anyString());
+    }
+
+    // These regressions include the real advice, unlike the standalone controller tests above.
+    private MockMvc profileHttpWithAdvice(String caller) {
+        stubJwtSubject(caller);
+        UserController controller = new UserController(userProfileService, userQueryService, profileViewService, userNotificationService, userRoleService, s3Service, jobSeekerProfileRepository, rateLimitService, contactUnlockRepository);
+        HandlerMethodArgumentResolver principal = new HandlerMethodArgumentResolver() {
+            public boolean supportsParameter(MethodParameter parameter) { return parameter.getParameterType().equals(Jwt.class); }
+            public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer container, NativeWebRequest request, WebDataBinderFactory binder) { return mockJwt; }
+        };
+        return MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .setCustomArgumentResolvers(principal).build();
+    }
+
+    @Test
+    void teacherACannotReadTeacherBWithActualExceptionAdvice() throws Exception {
+        profileHttpWithAdvice("teacher-a").perform(get("/users/teacher-b"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        verifyNoInteractions(userQueryService);
+    }
+
+    @Test
+    void teacherBCannotReadTeacherAWithActualExceptionAdvice() throws Exception {
+        profileHttpWithAdvice("teacher-b").perform(get("/users/teacher-a"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("FORBIDDEN"));
+        verifyNoInteractions(userQueryService);
+    }
+
+    @Test
+    void foreignProfileWriteStillReturns403WithActualAdvice() throws Exception {
+        UserDetailsDTO dto = new UserDetailsDTO();
+        dto.setUserId("teacher-b"); dto.setFirstName("Synthetic"); dto.setEmail("synthetic@example.invalid");
+        profileHttpWithAdvice("teacher-a").perform(post("/users/more-info")
+                .contentType("application/json").content(objectMapper.writeValueAsString(dto)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.errorCode").value("UNAUTHORIZED_ACCESS"));
+        verifyNoInteractions(userProfileService);
+    }
+
+    @Test
+    void unexpectedProfileServiceFailureStillReturnsSanitized500() throws Exception {
+        when(userQueryService.getUserByUserId("teacher-a")).thenThrow(new IllegalStateException("private backend diagnostic"));
+        profileHttpWithAdvice("teacher-a").perform(get("/users/teacher-a"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.errorCode").value("INTERNAL_SERVER_ERROR"))
+                .andExpect(jsonPath("$.message").value("Something went wrong"));
+    }
+
+    @Test
+    void unsupportedProfileHttpMethodStillReturns405() throws Exception {
+        profileHttpWithAdvice("teacher-a").perform(post("/users/teacher-b"))
+                .andExpect(status().isMethodNotAllowed()).andExpect(header().string("Allow", "GET"));
+        verifyNoInteractions(userQueryService, userProfileService);
     }
 }

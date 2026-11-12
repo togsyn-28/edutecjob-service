@@ -60,6 +60,11 @@ public class SignUpService {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
         request.setEmail(normalizedEmail);
         log.info("Signup requested for email: {}", maskEmail(normalizedEmail));
+        // Funnel visibility (launch-readiness Priority 6) -- no email/PII,
+        // just the roles requested, so registrations can be counted by role
+        // without a DB join. See the SUCCESS line below for the matching
+        // completion event.
+        log.info("FUNNEL_EVENT event=REGISTRATION_ATTEMPT roles={}", request.getRole());
         // Fail fast on things Bean Validation can't check (relational lookups)
         validateUserDoesNotExist(normalizedEmail);
         Country country = countryRepository.findById(request.getMobileCountryId()).orElseThrow(() -> new CountryNotFoundException("Selected country is invalid"));
@@ -99,6 +104,7 @@ public class SignUpService {
             walletRepository.save(wallet);
             log.info("Wallet created successfully for userId:{}", user.getId());
             log.info("User registered successfully. userId: {}", keycloakUserId);
+            log.info("FUNNEL_EVENT event=REGISTRATION_SUCCESS userDetailsId={} roles={}", user.getId(), request.getRole());
             // New signups only (see buildUserPayload) — existing accounts and
             // Google-federated logins are untouched by this requirement.
             emailVerificationNotificationService.triggerAsync(normalizedEmail);
@@ -164,13 +170,16 @@ public class SignUpService {
     }
 
     private UserDetails buildUser(SignupRequestDTO request, Country country) {
-        log.info("SIGNUP REQUEST => EMAIL={} FIRSTNAME={} LASTNAME ={}", request.getEmail(), request.getFirstName(), request.getLastName());
+        log.info("SIGNUP REQUEST => EMAIL={} FIRSTNAME={} LASTNAME ={}", maskEmail(request.getEmail()), request.getFirstName(), request.getLastName());
         UserDetails user = new UserDetails();
         user.setFirstName(request.getFirstName().trim());
         user.setLastName(request.getLastName().trim());
         user.setPhone(request.getPhone().trim());
         user.setMobileCountry(country);
         user.setEmail(request.getEmail());
+        user.setSignupSource(request.getSignupSource());
+        user.setSignupMedium(request.getSignupMedium());
+        user.setSignupCampaign(request.getSignupCampaign());
         return user;
     }
 

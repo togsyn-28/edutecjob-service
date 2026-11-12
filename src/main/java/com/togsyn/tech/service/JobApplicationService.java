@@ -56,7 +56,7 @@ public class JobApplicationService {
                 .existsByJobIdAndJobSeekerProfile_Id(job.getId(), profile.getId());
 
         if (alreadyApplied) {
-            log.info("Duplicate application blocked :: userId={} jobId={}", userId, jobId);
+            log.info("FUNNEL_EVENT event=JOB_APPLICATION_OUTCOME outcome=DUPLICATE userId={} jobId={}", userId, jobId);
             return "Already Applied";
         }
 
@@ -69,7 +69,7 @@ public class JobApplicationService {
 
         jobApplicationRepository.save(application);
 
-        log.info("Job application submitted successfully :: userId={} jobId={}", userId, jobId);
+        log.info("FUNNEL_EVENT event=JOB_APPLICATION_OUTCOME outcome=SUBMITTED userId={} jobId={}", userId, jobId);
 
         return "Application Submitted Successfully";
     }

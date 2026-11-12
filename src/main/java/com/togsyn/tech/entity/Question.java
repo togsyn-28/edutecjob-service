@@ -41,6 +41,15 @@ public class Question {
     @Column(columnDefinition = "TEXT")
     private String explanation;
 
+    // Fraction of `points` deducted for a wrong answer (e.g. 0.25, 1d/3) --
+    // set by ai-service's QuizQuestionGenerationService at generation time
+    // from the matching ExamCatalog.Section, read here by QuizService at
+    // scoring time. null means no negative marking is configured for this
+    // question's section (distinct from a verified 0.0 -- see
+    // ExamCatalog.Section's own Javadoc for the same distinction).
+    @Column(name = "negative_marking_fraction")
+    private Double negativeMarkingFraction;
+
     @OneToMany(mappedBy = "question", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<QuestionOption> options;
 

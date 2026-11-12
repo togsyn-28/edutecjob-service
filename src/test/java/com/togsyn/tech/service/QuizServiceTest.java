@@ -206,7 +206,7 @@ class QuizServiceTest {
         expiredAttempt.setStartedAt(LocalDateTime.now().minusHours(4)); // 4h ago, 3h limit
         expiredAttempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(expiredAttempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(expiredAttempt));
 
         SubmitAnswerRequestDTO request = new SubmitAnswerRequestDTO();
         request.setQuestionId(100L);
@@ -227,7 +227,7 @@ class QuizServiceTest {
         othersAttempt.setUserDetails(someoneElse);
         othersAttempt.setStartedAt(LocalDateTime.now());
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(othersAttempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(othersAttempt));
 
         SubmitAnswerRequestDTO request = new SubmitAnswerRequestDTO();
         request.setQuestionId(100L);
@@ -252,7 +252,7 @@ class QuizServiceTest {
         // Reasoning question left unanswered entirely -- no AttemptAnswer
         // row for it at all, exercising the "unanswered, zero penalty" path.
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
         when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L))
                 .thenReturn(List.of(arithmeticQuestion, reasoningQuestion));
         when(attemptAnswerRepository.findByAttempt_Id(500L))
@@ -293,6 +293,73 @@ class QuizServiceTest {
     }
 
     @Test
+    void submitAttempt_wrongAnswerWithNegativeMarkingConfigured_deductsTheConfiguredFraction() {
+        arithmeticQuestion.setNegativeMarkingFraction(0.25); // e.g. IBPS PO pattern
+        reasoningQuestion.setNegativeMarkingFraction(0.25);
+
+        Attempt attempt = new Attempt();
+        attempt.setId(500L);
+        attempt.setQuiz(quiz);
+        attempt.setUserDetails(userDetails);
+        attempt.setStartedAt(LocalDateTime.now().minusMinutes(30));
+        attempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
+
+        AttemptAnswer correctAnswer = new AttemptAnswer();
+        correctAnswer.setAttempt(attempt);
+        correctAnswer.setQuestion(arithmeticQuestion);
+        correctAnswer.setSelectedOption(correctOption); // +1
+
+        AttemptAnswer wrongAnswer = new AttemptAnswer();
+        wrongAnswer.setAttempt(attempt);
+        wrongAnswer.setQuestion(reasoningQuestion);
+        QuestionOption reasoningWrongOption = new QuestionOption();
+        reasoningWrongOption.setId(21L);
+        reasoningWrongOption.setCorrect(false);
+        wrongAnswer.setSelectedOption(reasoningWrongOption); // -0.25
+
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
+        when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L))
+                .thenReturn(List.of(arithmeticQuestion, reasoningQuestion));
+        when(attemptAnswerRepository.findByAttempt_Id(500L))
+                .thenReturn(List.of(correctAnswer, wrongAnswer))
+                .thenReturn(List.of(correctAnswer, wrongAnswer));
+        when(attemptRepository.save(any(Attempt.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(attemptAnswerRepository.save(any(AttemptAnswer.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AttemptResultDTO result = quizService.submitAttempt(500L, "keycloak-user-1");
+
+        // 1 (correct) - 0.25 (wrong) = 0.75, rounded to the nearest int the
+        // Integer score column stores.
+        assertThat(result.getTotalScore()).isEqualTo(1); // Math.round(0.75) == 1
+    }
+
+    @Test
+    void submitAttempt_unansweredQuestion_neverPenalized_evenWhenItsSectionHasNegativeMarking() {
+        // The one rule every sourced exam pattern in ExamCatalog agrees on:
+        // the penalty is for a WRONG answer, never for skipping a question.
+        reasoningQuestion.setNegativeMarkingFraction(1d / 3); // e.g. UPSC/NDA/CDS pattern
+
+        Attempt attempt = new Attempt();
+        attempt.setId(500L);
+        attempt.setQuiz(quiz);
+        attempt.setUserDetails(userDetails);
+        attempt.setStartedAt(LocalDateTime.now().minusMinutes(30));
+        attempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
+        // Reasoning question (negative-marking-configured) left entirely
+        // unanswered -- no AttemptAnswer row for it.
+
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
+        when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L))
+                .thenReturn(List.of(reasoningQuestion));
+        when(attemptAnswerRepository.findByAttempt_Id(500L)).thenReturn(List.of());
+        when(attemptRepository.save(any(Attempt.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        AttemptResultDTO result = quizService.submitAttempt(500L, "keycloak-user-1");
+
+        assertThat(result.getTotalScore()).isEqualTo(0); // not -0.33 rounded, exactly 0
+    }
+
+    @Test
     void submitAttempt_marksStatusExpiredWhenSubmittedPastDeadline_butStillGrades() {
         Attempt attempt = new Attempt();
         attempt.setId(500L);
@@ -301,7 +368,7 @@ class QuizServiceTest {
         attempt.setStartedAt(LocalDateTime.now().minusHours(4)); // past the 3h limit
         attempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
         when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L))
                 .thenReturn(List.of(arithmeticQuestion));
         when(attemptAnswerRepository.findByAttempt_Id(500L)).thenReturn(List.of());
@@ -324,7 +391,7 @@ class QuizServiceTest {
         attempt.setStartedAt(LocalDateTime.now().minusMinutes(1));
         attempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
         when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(arithmeticQuestion));
         when(attemptAnswerRepository.findByAttempt_Id(500L)).thenReturn(List.of());
         when(attemptRepository.save(any(Attempt.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -349,7 +416,7 @@ class QuizServiceTest {
         attempt.setStatus(QuizAttemptStatus.IN_PROGRESS.name());
         attempt.setPausedAt(firstPauseTime);
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
         when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(arithmeticQuestion));
         when(attemptAnswerRepository.findByAttempt_Id(500L)).thenReturn(List.of());
 
@@ -370,7 +437,7 @@ class QuizServiceTest {
         attempt.setPausedAt(LocalDateTime.now().minusSeconds(30));
         attempt.setTotalPausedSeconds(10); // from some earlier pause/resume cycle
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
         when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(arithmeticQuestion));
         when(attemptAnswerRepository.findByAttempt_Id(500L)).thenReturn(List.of());
         when(attemptRepository.save(any(Attempt.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -402,7 +469,7 @@ class QuizServiceTest {
         attempt.setPausedAt(LocalDateTime.now().minusSeconds(150)); // paused before the raw deadline hit
         attempt.setTotalPausedSeconds(0);
 
-        when(attemptRepository.findById(500L)).thenReturn(Optional.of(attempt));
+        when(attemptRepository.findLockedById(500L)).thenReturn(Optional.of(attempt));
         when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of());
         when(attemptAnswerRepository.findByAttempt_Id(500L)).thenReturn(List.of());
 
@@ -413,4 +480,101 @@ class QuizServiceTest {
         assertThat(attempt.getStatus()).isEqualTo(QuizAttemptStatus.IN_PROGRESS.name());
     }
 
+
+    @Test void asoDefaultOffCannotCreateAScoredAttempt() {
+        quiz.setSubCategory("TGPSC_ASO");when(quizRepository.findById(1L)).thenReturn(Optional.of(quiz));
+        assertThrows(AttemptExpiredException.class,()->quizService.startAttempt(1L,"keycloak-user-1"));
+        verifyNoInteractions(attemptRepository,attemptAnswerRepository,questionRepository,userDetailsRepository);
+    }
+    @Test void asoPaperBoundaryIsServerControlledAndEndExclusive() {
+        var start=java.time.Instant.parse("2026-11-11T00:00:00Z");
+        var policy=com.togsyn.tech.utility.AsoPaperPolicy.class;
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed("PAPER_I",start,start.plusSeconds(8999))).isTrue();
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed("PAPER_I",start,start.plusSeconds(9000))).isFalse();
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed("PAPER_II",start,start.plusSeconds(9000))).isTrue();
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed("PAPER_II",start,start.plusSeconds(18000))).isFalse();
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed("PAPER_I",start,start.minusSeconds(1))).isFalse();
+    }
+    @Test void asoRejectsShortenedPaperStructure() {
+        assertThrows(IllegalStateException.class,()->com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(18000,149,151,300));
+        assertThrows(IllegalStateException.class,()->com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(9000,150,150,300));
+        com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(18000,150,150,300);
+    }
+    @Test void asoCannotPauseEvenWhenScoredSwitchIsSetInSyntheticTest() {
+        org.springframework.test.util.ReflectionTestUtils.setField(quizService,"asoScoredEnabled",true);
+        quiz.setSubCategory("TGPSC_ASO");var attempt=new Attempt();attempt.setId(2L);attempt.setQuiz(quiz);attempt.setUserDetails(userDetails);
+        when(attemptRepository.findLockedById(2L)).thenReturn(Optional.of(attempt));
+        assertThrows(AttemptExpiredException.class,()->quizService.pauseAttempt(2L,"keycloak-user-1"));
+        verify(attemptRepository,never()).save(any());
+    }
+
+
+    private Attempt syntheticAsoAttempt(int elapsed) {
+        org.springframework.test.util.ReflectionTestUtils.setField(quizService,"asoScoredEnabled",true);
+        quiz.setSubCategory("TGPSC_ASO");quiz.setDurationSeconds(18000);
+        var a=new Attempt();a.setId(2L);a.setQuiz(quiz);a.setUserDetails(userDetails);
+        a.setStartedAt(LocalDateTime.now().minusSeconds(elapsed));a.setStatus("IN_PROGRESS");
+        when(attemptRepository.findLockedById(2L)).thenReturn(Optional.of(a));return a;
+    }
+    @Test void asoFuturePaperNotIncludedInAttemptPayloadAndNoCorrectKeys() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticAsoAttempt(60);arithmeticQuestion.setSection("PAPER_I");reasoningQuestion.setSection("PAPER_II");
+            when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(arithmeticQuestion,reasoningQuestion));
+            var dto=quizService.getAttemptState(2L,"keycloak-user-1");
+            assertThat(dto.getActivePaperId()).isEqualTo("PAPER_I");assertThat(dto.getQuestions()).hasSize(1);
+            assertThat(dto.getQuestions().getFirst().getId()).isEqualTo(100L);assertThat(dto.getPaperWindows()).hasSize(2);
+            assertThat(java.util.Arrays.stream(com.togsyn.tech.dto.QuestionOptionDTO.class.getDeclaredFields()).map(java.lang.reflect.Field::getName)).doesNotContain("isCorrect", "correct", "correctOptionId");
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+    @Test void asoPaperTwoPayloadDoesNotAllowReturningToPaperOne() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticAsoAttempt(9001);arithmeticQuestion.setSection("PAPER_I");reasoningQuestion.setSection("PAPER_II");
+            when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(arithmeticQuestion,reasoningQuestion));
+            var dto=quizService.getAttemptState(2L,"keycloak-user-1");
+            assertThat(dto.getActivePaperId()).isEqualTo("PAPER_II");assertThat(dto.getQuestions()).hasSize(1);
+            assertThat(dto.getQuestions().getFirst().getId()).isEqualTo(200L);
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+    @Test void asoRejectsPaperTwoAnswerBeforeItsWindow() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticAsoAttempt(60);reasoningQuestion.setSection("PAPER_II");
+            when(questionRepository.findById(200L)).thenReturn(Optional.of(reasoningQuestion));
+            var req=new SubmitAnswerRequestDTO();req.setQuestionId(200L);req.setSelectedOptionId(20L);
+            assertThrows(AttemptExpiredException.class,()->quizService.submitAnswer(2L,"keycloak-user-1",req));
+            verifyNoInteractions(attemptAnswerRepository);
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+    @Test void asoRejectsPaperOneAnswerAfterItsWindow() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticAsoAttempt(9001);arithmeticQuestion.setSection("PAPER_I");
+            when(questionRepository.findById(100L)).thenReturn(Optional.of(arithmeticQuestion));
+            var req=new SubmitAnswerRequestDTO();req.setQuestionId(100L);req.setSelectedOptionId(10L);
+            assertThrows(AttemptExpiredException.class,()->quizService.submitAnswer(2L,"keycloak-user-1",req));
+            verifyNoInteractions(attemptAnswerRepository);
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+    @Test void asoPaperOneCannotFinalizeTheWholeTestEarly() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticAsoAttempt(60);
+            assertThrows(AttemptExpiredException.class,()->quizService.submitAttempt(2L,"keycloak-user-1"));
+            verifyNoInteractions(attemptAnswerRepository);verify(attemptRepository,never()).save(any());
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+
+    @Test void asoClockIsUtcOnAnIndianDevelopmentMachineWithoutChangingLegacyClock() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Kolkata"));
+        try {
+            quiz.setSubCategory("TGPSC_ASO");
+            LocalDateTime aso=org.springframework.test.util.ReflectionTestUtils.invokeMethod(QuizService.class,"nowFor",quiz);
+            assertThat(Math.abs(java.time.Duration.between(aso,LocalDateTime.now(java.time.ZoneOffset.UTC)).getSeconds())).isLessThan(2);
+            quiz.setSubCategory("SI_CONSTABLE");
+            LocalDateTime legacy=org.springframework.test.util.ReflectionTestUtils.invokeMethod(QuizService.class,"nowFor",quiz);
+            assertThat(Math.abs(java.time.Duration.between(legacy,LocalDateTime.now()).getSeconds())).isLessThan(2);
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
 }

@@ -5,6 +5,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -99,4 +104,44 @@ class GlobalExceptionHandlerTest {
         ResponseEntity<ErrorResponse> response = handler.handleUserNotFound(ex, request);
         assertThat(response.getBody().getTraceId()).isNull();
     }
+
+    @ParameterizedTest
+    @ValueSource(ints = {401, 403, 404, 405, 409, 429, 503, 499})
+    void intentionalHttpStatusesAreNotConvertedTo500(int status) {
+        ResponseStatusException ex = new ResponseStatusException(org.springframework.http.HttpStatusCode.valueOf(status), "sensitive diagnostic detail");
+        ResponseEntity<ErrorResponse> response = handler.handleException(ex, request);
+        assertThat(response.getStatusCode().value()).isEqualTo(status);
+        assertThat(response.getBody().getMessage()).doesNotContain("sensitive diagnostic detail");
+        assertThat(response.getBody().getPath()).isEqualTo("/api/some-endpoint");
+        assertThat(response.getBody().getTraceId()).isEqualTo("trace-123");
+        assertThat(response.getBody().getTimestamp()).isNotBlank();
+    }
+
+    @Test
+    void frameworkMethodRejectionPreserves405AndAllowHeader() {
+        var ex = new HttpRequestMethodNotSupportedException("POST", java.util.List.of("GET"));
+        ResponseEntity<ErrorResponse> response = handler.handleException(ex, request);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(response.getHeaders().getFirst("Allow")).isEqualTo("GET");
+        assertThat(response.getBody().getErrorCode()).isEqualTo("METHOD_NOT_ALLOWED");
+    }
+
+    @Test
+    void frameworkErrorResponseExceptionPreservesStatusAndRetryHeader() {
+        var ex = new org.springframework.web.ErrorResponseException(HttpStatus.TOO_MANY_REQUESTS);
+        ex.getHeaders().set("Retry-After", "30");
+        ResponseEntity<ErrorResponse> response = handler.handleException(ex, request);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+        assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("30");
+    }
+
+    @Test
+    void annotatedIntentionalExceptionPreservesItsStatus() {
+        ResponseEntity<ErrorResponse> response = handler.handleException(new RetiredResource(), request);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.GONE);
+        assertThat(response.getBody().getErrorCode()).isEqualTo("GONE");
+    }
+
+    @ResponseStatus(HttpStatus.GONE)
+    private static class RetiredResource extends RuntimeException { }
 }

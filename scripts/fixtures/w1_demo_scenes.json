@@ -1,0 +1,152 @@
+[
+  {
+    "scene_id": "CEA-BENCH-QA-PCT-W1-DEMO-S1",
+    "visual_action": "SHOW_PROBLEM",
+    "payload": {
+      "segments": [
+        {
+          "text": "Find 25% of 240."
+        }
+      ]
+    },
+    "narration_text": "Find 25% of 240.",
+    "practice_checkpoint": null
+  },
+  {
+    "scene_id": "CEA-BENCH-QA-PCT-W1-DEMO-S2",
+    "visual_action": "WRITE_EQUATION",
+    "payload": {
+      "segments": [
+        {
+          "text": "25% = "
+        },
+        {
+          "frac": {
+            "num": "25",
+            "den": "100"
+          }
+        },
+        {
+          "text": " = "
+        },
+        {
+          "frac": {
+            "num": "1",
+            "den": "4"
+          }
+        }
+      ],
+      "highlight_indices": [
+        3
+      ]
+    },
+    "narration_text": "Percent means out of one hundred: 25% = 25/100 = 1/4.",
+    "add_to_history": true,
+    "history_segments": [
+      {
+        "text": "25% = "
+      },
+      {
+        "frac": {
+          "num": "1",
+          "den": "4"
+        }
+      }
+    ],
+    "practice_checkpoint": null
+  },
+  {
+    "scene_id": "CEA-BENCH-QA-PCT-W1-DEMO-S3",
+    "visual_action": "HIGHLIGHT_TERM",
+    "payload": {
+      "segments": [
+        {
+          "text": "240 ÷ 4 = "
+        },
+        {
+          "text": "60"
+        }
+      ],
+      "highlight_indices": [
+        1
+      ]
+    },
+    "narration_text": "Divide the whole into four equal parts: 240 ÷ 4 = 60.",
+    "add_to_history": true,
+    "history_segments": [
+      {
+        "text": "240 ÷ 4 = 60"
+      }
+    ],
+    "practice_checkpoint": null
+  },
+  {
+    "scene_id": "CEA-BENCH-QA-PCT-W1-DEMO-S4",
+    "visual_action": "SHOW_DIAGRAM",
+    "payload": {
+      "segments": [
+        {
+          "text": "25% of 240 = 60"
+        }
+      ],
+      "asset_path": "/Users/apple/Documents/frontend/edutecjob-ui/curriculum/competitive-academy/benchmarks/percentages/assets/hundred-grid.svg",
+      "title": "hundred-grid"
+    },
+    "narration_text": "Thus 25% of 240 is 60. A 100-cell model shades 25 cells, but each cell represents 2.4 of this whole, not one item.",
+    "add_to_history": true,
+    "history_segments": [
+      {
+        "text": "25% of 240 = 60"
+      }
+    ],
+    "practice_checkpoint": null
+  },
+  {
+    "scene_id": "CEA-BENCH-QA-PCT-W1-DEMO-S5",
+    "visual_action": "SHOW_RECAP",
+    "payload": {
+      "steps": [
+        {
+          "label": "Question",
+          "segments": [
+            {
+              "text": "Find 25% of 240."
+            }
+          ]
+        },
+        {
+          "label": "Step 1",
+          "segments": [
+            {
+              "text": "25% = "
+            },
+            {
+              "frac": {
+                "num": "1",
+                "den": "4"
+              }
+            }
+          ]
+        },
+        {
+          "label": "Step 2",
+          "segments": [
+            {
+              "text": "240 ÷ 4 = 60"
+            }
+          ]
+        },
+        {
+          "label": "Answer",
+          "segments": [
+            {
+              "text": "25% of 240 = 60"
+            }
+          ]
+        }
+      ]
+    },
+    "narration_text": "Check the result against the original statement.",
+    "practice_checkpoint": null
+  }
+]

@@ -4,10 +4,15 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.MDC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import com.togsyn.tech.dto.ErrorResponse;
+
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.validation.FieldError;
@@ -85,6 +90,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception ex, HttpServletRequest request) {
+        // Keep intentional framework HTTP failures out of the unexpected-error path.
+        if (ex instanceof org.springframework.web.ErrorResponse httpError) {
+            return httpStatusResponse(httpError.getStatusCode(), httpError.getHeaders(), request);
+        }
+        ResponseStatus responseStatus = AnnotatedElementUtils.findMergedAnnotation(ex.getClass(), ResponseStatus.class);
+        if (responseStatus != null) {
+            return httpStatusResponse(responseStatus.code(), HttpHeaders.EMPTY, request);
+        }
         logger.error("HandleException :: Unexpected exception occured", ex);
         ErrorResponse error = new ErrorResponse();
         error.setTimestamp(LocalDateTime.now().toString());
@@ -93,6 +106,17 @@ public class GlobalExceptionHandler {
         error.setPath(request.getRequestURI());
         error.setTraceId(MDC.get("traceId"));
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(error);
+    }
+
+    private ResponseEntity<ErrorResponse> httpStatusResponse(HttpStatusCode status, HttpHeaders headers, HttpServletRequest request) {
+        HttpStatus standardStatus = HttpStatus.resolve(status.value());
+        ErrorResponse error = new ErrorResponse();
+        error.setTimestamp(LocalDateTime.now().toString());
+        error.setErrorCode(standardStatus == null ? "HTTP_ERROR" : standardStatus.name());
+        error.setMessage(standardStatus == null ? "Request could not be completed" : standardStatus.getReasonPhrase());
+        error.setPath(request.getRequestURI());
+        error.setTraceId(MDC.get("traceId"));
+        return ResponseEntity.status(status).headers(headers).body(error);
     }
 
     @ExceptionHandler(InsufficientBalanceException.class)
