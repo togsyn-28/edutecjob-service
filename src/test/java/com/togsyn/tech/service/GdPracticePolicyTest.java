@@ -21,4 +21,11 @@ class GdPracticePolicyTest {
  @Test void persistedPracticeBindingDoesNotDependOnOfficialPolicyPin(){var selected=s.prepare("M3B-AGNIVEER_GD-01-R2","ENGLISH");ReflectionTestUtils.setField(s,"policySha","9".repeat(64));assertThat(s.selectBound(selected.binding())).isEqualTo(selected);assertThatThrownBy(()->s.requirePracticeSnapshot(s.practiceSnapshot(selected.binding()).replace("\"correctPoints\":1","\"correctPoints\":100"))).hasMessageContaining("changed");}
  @Test void syntheticPracticeCannotRunOutsideLoopbackTestProfile(){ReflectionTestUtils.setField(s,"profiles","production,gd-integration-test");assertThat(s.catalog().forms()).isEmpty();}
  @Test void realPracticeRequiresExactV4RatherThanAnotherBank()throws Exception{f.base.bank.remove("testOnly");f.pin(s);assertThatThrownBy(()->s.prepare("M3B-AGNIVEER_GD-01-R2","ENGLISH")).hasMessageContaining("exact immutable GD v4");}
+ @Test void unsetActiveFormIdsMeansEveryReviewedFormStaysServable(){assertThat(s.catalog().forms()).hasSize(20);assertThat(s.prepare("M3B-AGNIVEER_GD-01-R2","ENGLISH").items()).hasSize(50);}
+ @Test void activeFormIdsRestrictsCatalogAndPrepareToExactlyThoseForms(){
+  ReflectionTestUtils.setField(s,"activeFormIdsCsv","M3B-AGNIVEER_GD-01-R2, M3B-AGNIVEER_GD-05-R2");
+  assertThat(s.catalog().forms()).extracting("versionId").containsExactlyInAnyOrder("M3B-AGNIVEER_GD-01-R2","M3B-AGNIVEER_GD-05-R2");
+  assertThat(s.prepare("M3B-AGNIVEER_GD-01-R2","ENGLISH").items()).hasSize(50);
+  assertThatThrownBy(()->s.prepare("M3B-AGNIVEER_GD-02-R2","ENGLISH")).hasMessageContaining("not yet activated for release");
+ }
 }

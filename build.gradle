@@ -56,11 +56,33 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
+    // Spring Boot 4.x split @DataJpaTest/@AutoConfigureTestDatabase out of
+    // spring-boot-test-autoconfigure into their own dedicated modules.
+    testImplementation 'org.springframework.boot:spring-boot-data-jpa-test'
+    testImplementation 'org.springframework.boot:spring-boot-jdbc-test'
+    // Real disposable PostgreSQL for the concurrency/transaction integration
+    // tests Phase 5 explicitly asks for -- mocked repositories can prove the
+    // CODE's logic but not real unique-constraint/transaction-abort behavior
+    // under genuine concurrent threads. See GdRealPostgresConcurrencyTest.
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:junit-jupiter:1.20.4'
+    testImplementation 'org.testcontainers:postgresql:1.20.4'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
     finalizedBy jacocoTestReport
+}
+
+// spring-boot-testcontainers (4.1.0) transitively pulls testcontainers:testcontainers
+// 2.0.5, a core-only release that's ahead of the junit-jupiter/postgresql modules'
+// own publishing (no 2.x release exists for those yet, as of this writing) --
+// forcing the whole org.testcontainers group to one real, mutually-published
+// version avoids resolving an impossible mixed set.
+configurations.all {
+    resolutionStrategy {
+        force 'org.testcontainers:testcontainers:1.20.4'
+    }
 }
 
 jacocoTestReport {

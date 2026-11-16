@@ -29,10 +29,18 @@ class GdPracticeEngineTest {
  }
  @Test void historicalPracticeResultsNeverUseFutureOfficialPolicyOrChangedQuestions(){var q=h.create(1,"ENGLISH");var a=h.engine.startAttempt(q.getId(),"student");h.answer(a.getAttemptId(),h.questionRows.get(q.getId()).getFirst(),0);var original=h.engine.submitAttempt(a.getAttemptId(),"student");ReflectionTestUtils.setField(h.source,"practiceEnabled",false);ReflectionTestUtils.setField(h.source,"enabled",true);ReflectionTestUtils.setField(h.source,"policySha","9".repeat(64));ReflectionTestUtils.setField(h.source,"bankSha","8".repeat(64));h.questionRows.get(q.getId()).getFirst().setExplanation("CHANGED AFTER COMPLETION");assertThat(h.engine.getAttemptResult(a.getAttemptId(),"student")).isEqualTo(original);assertThat(h.engine.submitAttempt(a.getAttemptId(),"student")).isEqualTo(original);assertThat(h.engine.listQuizzes("student").getFirst().getScore()).isEqualTo(1);}
  @Test void separateRollbackFlagsBlockActiveUseAndOptionalHistoricalKeyDisclosure(){var q=h.create(1,"ENGLISH");var a=h.engine.startAttempt(q.getId(),"student");ReflectionTestUtils.setField(h.source,"practiceEnabled",false);assertThatThrownBy(()->h.engine.getAttemptState(a.getAttemptId(),"student")).isInstanceOf(AttemptExpiredException.class);ReflectionTestUtils.setField(h.source,"practiceEnabled",true);h.engine.submitAttempt(a.getAttemptId(),"student");ReflectionTestUtils.setField(h.source,"practiceHistoryEnabled",false);assertThatThrownBy(()->h.engine.getAttemptResult(a.getAttemptId(),"student")).isInstanceOf(AttemptExpiredException.class);assertThat(h.engine.listQuizzes("student")).hasSize(1);}
- @Test void nonAspirantCannotStartOrResumeGdPracticeAttempt(){
-  when(h.users.isAspirantRole(anyLong())).thenReturn(false);
+ @Test void nonAspirantNonAdminCannotStartOrResumeGdPracticeAttempt(){
+  when(h.users.isAspirantRole(anyLong())).thenReturn(false);when(h.users.isAdmin(anyLong())).thenReturn(false);
   var quiz=h.create(1,"ENGLISH");
   assertThatThrownBy(()->h.engine.startAttempt(quiz.getId(),"student")).isInstanceOf(UnauthorizedAccessException.class);
+ }
+ @Test void adminCanStartGdPracticeAttemptEvenWithoutAspirantRole(){
+  // Explicit founder instruction: admin accounts get GD practice access the same
+  // as aspirants, e.g. so the owner's own account can smoke-test a newly
+  // activated form without needing a separate aspirant-role identity.
+  when(h.users.isAspirantRole(anyLong())).thenReturn(false);when(h.users.isAdmin(anyLong())).thenReturn(true);
+  var quiz=h.create(1,"ENGLISH");
+  assertThat(h.engine.startAttempt(quiz.getId(),"student").getQuestions()).hasSize(50);
  }
  @Test void activePolicySnapshotAcceptsReorderedJsonAcrossRestarts()throws Exception{
   var quiz=h.create(1,"ENGLISH");var a=h.engine.startAttempt(quiz.getId(),"student");var stored=h.attemptRows.get(a.getAttemptId());

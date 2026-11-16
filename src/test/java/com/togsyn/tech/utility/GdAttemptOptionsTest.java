@@ -1,0 +1,7 @@
+package com.togsyn.tech.utility;
+import java.util.*;import org.junit.jupiter.api.Test;import static org.assertj.core.api.Assertions.*;
+class GdAttemptOptionsTest{
+ Map<Long,List<Long>> canonical(){var m=new LinkedHashMap<Long,List<Long>>();for(long i=1;i<=50;i++)m.put(i,List.of(i*10,i*10+1,i*10+2,i*10+3));return m;}
+ @Test void persistsCompleteStableIdsAndLanguageWithoutKeys(){var m=canonical();String raw=GdAttemptOptions.create(m,"binding","ENGLISH");assertThat(raw).doesNotContain("correct","explanation");assertThat(GdAttemptOptions.read(raw,m,"binding").orders()).isEqualTo(m);var te=GdAttemptOptions.withLanguage(raw,m,"binding","TELUGU");assertThat(GdAttemptOptions.read(te,m,"binding").orders()).isEqualTo(m);assertThat(GdAttemptOptions.read(te,m,"binding").language()).isEqualTo("TELUGU");}
+ @Test void refusesChangedBindingDuplicateForeignMissingIdsAndTrailingJson(){var m=canonical();String raw=GdAttemptOptions.create(m,"binding","ENGLISH");for(String bad:List.of(raw.replace("10,11,12,13","10,10,12,13"),raw.replace("10,11,12,13","10,11,12,999999"),raw.replace("10,11,12,13","10,11,12"),raw+"{}",raw.replace("\"displayLanguage\":\"ENGLISH\"","\"displayLanguage\":\"ENGLISH\",\"displayLanguage\":\"TELUGU\"")))assertThatThrownBy(()->GdAttemptOptions.read(bad,m,"binding")).isInstanceOf(IllegalStateException.class);assertThatThrownBy(()->GdAttemptOptions.read(raw,m,"different-binding")).isInstanceOf(IllegalStateException.class);assertThatThrownBy(()->GdAttemptOptions.withLanguage(raw,m,"binding","INVALID")).isInstanceOf(IllegalStateException.class);}
+}

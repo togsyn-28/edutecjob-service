@@ -27,4 +27,11 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
     @Query(value = "SELECT EXISTS (SELECT 1 FROM user_role ur JOIN roles r ON r.role_id = ur.role_id "
             + "WHERE ur.user_id = :userDetailsId AND r.role_code = 'role_aspirant')", nativeQuery = true)
     boolean isAspirantRole(@Param("userDetailsId") Long userDetailsId);
+
+    // Mirrors ai-service's UserDetailsRepository.isAdmin() exactly. Per explicit founder
+    // instruction, admin accounts can access and start GD practice the same as aspirants --
+    // see QuizService.requireAspirantForGdPractice().
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM user_role ur JOIN roles r ON r.role_id = ur.role_id "
+            + "WHERE ur.user_id = :userDetailsId AND r.role_code = 'role_admin')", nativeQuery = true)
+    boolean isAdmin(@Param("userDetailsId") Long userDetailsId);
 }

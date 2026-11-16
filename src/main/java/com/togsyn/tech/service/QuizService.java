@@ -39,6 +39,17 @@ public class QuizService {
     private boolean asoScoredEnabled;
     @org.springframework.beans.factory.annotation.Autowired
     private GdQuestionBankService gdQuestionBankService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private AsoQuestionBankService asoQuestionBankService;
+    // Field-injected (not a constructor param) for the same reason
+    // gdQuestionBankService above is -- several existing tests construct
+    // QuizService directly with the original constructor argument list; a new
+    // required constructor param would break all of them for no benefit, since
+    // this (like that field) is also set reflectively in tests that need it
+    // (see GdQuestionExposureRecordingTest) and defaults to null harmlessly wherever
+    // GD's dynamic-assembly feature flag is off (no code path reads it then).
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.togsyn.tech.repo.QuestionExposureRepository questionExposureRepository;
     // ASO uses an explicit UTC clock irrespective of the developer machine zone.
     // Other exams retain their existing clock behavior.
     private static LocalDateTime nowFor(Quiz quiz) {
@@ -53,7 +64,17 @@ public class QuizService {
     private void requireGdReady(Quiz quiz) {
         if (!GdQuestionBankService.isGd(quiz.getSubCategory())) return;
         try {
-            var source = gdQuestionBankService.selectBound(quiz.getGdSourceBinding());
+            // A dynamic-assembly binding's "source of truth" is the exact
+            // question IDs it names, re-fetched (never re-selected) via
+            // resolveDynamicBinding() -- forNewGeneration=false, since this
+            // runs on every subsequent attempt operation (start, resume,
+            // submit), not just once at generation time; see that method's
+            // own Javadoc on why that distinction matters here specifically.
+            // A static binding's source of truth is still its own form, via
+            // selectBound(), completely unchanged.
+            var source = GdQuestionBankService.isDynamicBinding(quiz.getGdSourceBinding())
+                ? gdQuestionBankService.resolveDynamicBinding(quiz.getGdSourceBinding(), false)
+                : gdQuestionBankService.selectBound(quiz.getGdSourceBinding());
             var persisted = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId());
             if (!Integer.valueOf(3600).equals(quiz.getDurationSeconds()) || persisted.size()!=50 || source.items().size()!=50)
                 throw new IllegalStateException("GD structure changed");
@@ -74,6 +95,47 @@ public class QuizService {
         }
     }
 
+    /** ASO equivalent of requireGdReady() -- no-op for any non-ASO quiz, and
+     * also a no-op when asoSourceBinding is null (the existing static
+     * 20-form-equivalent select() path has no stored binding to re-verify;
+     * unchanged behavior). Only acts on a genuinely dynamic ASO binding:
+     * re-fetches the exact 300 questions it names (never re-selects) via
+     * AsoQuestionBankService.resolveDynamicBinding(), in the binding's own
+     * stored generation language (not whatever display language the
+     * attempt happens to be in right now -- that would make this structural
+     * check depend on presentation state, which is a separate concern; see
+     * asoPresentation() below for display-language handling), and confirms
+     * the persisted Question/QuestionOption rows still match it exactly. */
+    private void requireAsoReady(Quiz quiz) {
+        if (!com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory())) return;
+        if (quiz.getAsoSourceBinding() == null) return;
+        try {
+            String generationLanguage = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(quiz.getAsoSourceBinding()).path("language").asText();
+            var source = asoQuestionBankService.resolveDynamicBinding(quiz.getAsoSourceBinding(), generationLanguage);
+            var persisted = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId());
+            if (!Integer.valueOf(18000).equals(quiz.getDurationSeconds()) || persisted.size() != 300 || source.size() != 300)
+                throw new IllegalStateException("ASO structure changed");
+            for (int i = 0; i < 300; i++) {
+                Question q = persisted.get(i);
+                var expected = source.get(i);
+                if (!Objects.equals(q.getSection(), expected.paperId()) || !Objects.equals(q.getPrompt(), expected.prompt())
+                    || !Objects.equals(q.getExplanation(), expected.explanation()) || !Integer.valueOf(expected.correctMarks()).equals(q.getPoints())
+                    || !Double.valueOf(expected.negativeFraction()).equals(q.getNegativeMarkingFraction()) || !Integer.valueOf(i + 1).equals(q.getOrderIndex()))
+                    throw new IllegalStateException("ASO copied question changed");
+                Set<String> actual = new HashSet<>(), wanted = new HashSet<>();
+                if (q.getOptions() == null || q.getOptions().size() != 4) throw new IllegalStateException("ASO copied options changed");
+                for (var o : q.getOptions()) actual.add(o.getText() + "\u0000" + o.isCorrect());
+                for (var o : expected.options()) wanted.add(o.text() + "\u0000" + o.id().equals(expected.correctOptionId()));
+                if (!actual.equals(wanted)) throw new IllegalStateException("ASO copied answer changed");
+            }
+        } catch (AttemptExpiredException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new AttemptExpiredException("ASO scored access blocked: verified source, marking and approvals required");
+        }
+    }
+
     // GD practice is aspirant-only. Scoped to the GD practice binding
     // specifically (not every GD quiz, and not any other category) so this
     // never touches quiz-taking for any other role/exam on the platform.
@@ -85,7 +147,10 @@ public class QuizService {
     private void requireAspirantForGdPractice(Quiz quiz, UserDetails userDetails) {
         if (!GdQuestionBankService.isGd(quiz.getSubCategory())) return;
         if (!gdQuestionBankService.isPracticeBinding(quiz.getGdSourceBinding())) return;
-        if (!userDetailsRepository.isAspirantRole(userDetails.getId())) {
+        // Admin accounts can access GD practice the same as aspirants, per explicit
+        // founder instruction -- e.g. for the owner's own account to smoke-test a
+        // newly activated form without needing a separate aspirant-role identity.
+        if (!userDetailsRepository.isAspirantRole(userDetails.getId()) && !userDetailsRepository.isAdmin(userDetails.getId())) {
             throw new UnauthorizedAccessException("GD practice requires the aspirant role");
         }
     }
@@ -148,12 +213,58 @@ public class QuizService {
         return dto;
     }
 
-    @Transactional
+    // Self-injected proxy reference -- needed ONLY so the retry below actually
+    // goes through Spring's transactional proxy (a plain `this.foo()` call
+    // bypasses @Transactional entirely; see QuizGenerationService's own
+    // Javadoc on the identical self-invocation pitfall for @Async). @Lazy
+    // breaks the circular-construction issue this would otherwise cause.
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private QuizService self;
+
+    /** Not itself @Transactional -- startAttemptInTransaction() below is, and
+     * this wrapper's only job is to retry in a genuinely NEW transaction if
+     * that one lost a creation race. Catching DataIntegrityViolationException
+     * INSIDE the same transaction would not work: Postgres aborts the whole
+     * transaction after any failed statement, so no further query (including
+     * the retry's own SELECT) could succeed in it even wrapped in a
+     * try/catch -- only a fresh transaction can read what the race's winner
+     * just committed. See the 20261115 migration's partial unique index,
+     * which is what actually makes one side of the race fail at the DB
+     * level rather than both silently creating duplicate attempts/exposure. */
     public AttemptStartResponseDTO startAttempt(Long quizId, String callerUserId) {
+        // Falls back to `this` when self was never autowired -- true for
+        // every existing test that builds a QuizService directly via `new`
+        // rather than through the Spring context. Those tests never had a
+        // real transactional proxy to begin with, so direct self-calls are
+        // exactly as correct for them as calling straight through would be;
+        // production always has `self` wired to the real proxy.
+        QuizService proxy = self != null ? self : this;
+        try {
+            return proxy.startAttemptInTransaction(quizId, callerUserId);
+        } catch (org.springframework.dao.DataIntegrityViolationException raceLost) {
+            return proxy.resumeAfterLostCreationRace(quizId, callerUserId, raceLost);
+        }
+    }
+
+    @Transactional
+    public AttemptStartResponseDTO resumeAfterLostCreationRace(Long quizId, String callerUserId, RuntimeException original) {
+        Quiz quiz = quizRepository.findById(quizId)
+                .orElseThrow(() -> new QuizNotFoundException("Quiz not found: " + quizId));
+        UserDetails userDetails = userDetailsRepository.findByUserId(callerUserId);
+        if (userDetails == null) throw new UserNotFoundException("User not found: " + callerUserId);
+        Optional<Attempt> winner = findResumableAttempt(quiz, userDetails);
+        if (winner.isPresent()) return buildAttemptStartResponse(winner.get());
+        throw original;
+    }
+
+    @Transactional
+    public AttemptStartResponseDTO startAttemptInTransaction(Long quizId, String callerUserId) {
         Quiz quiz = quizRepository.findById(quizId)
                 .orElseThrow(() -> new QuizNotFoundException("Quiz not found: " + quizId));
         requireAsoEnabled(quiz);
         requireGdReady(quiz);
+        requireAsoReady(quiz);
         if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory())) {
             var qs=questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quizId);
             com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(quiz.getDurationSeconds(),
@@ -202,7 +313,43 @@ public class QuizService {
             attempt.setScoringMode(GdQuestionBankService.PRACTICE_MODE);attempt.setScoringPolicyId(GdQuestionBankService.PRACTICE_ID);attempt.setScoringPolicyVersion(GdQuestionBankService.PRACTICE_VERSION);
             attempt.setGdPracticePolicySnapshot(gdQuestionBankService.practiceSnapshot(quiz.getGdSourceBinding()));
         }
+        List<Question> gdQuestions = null;
+        if(GdQuestionBankService.isGd(quiz.getSubCategory())) {
+            gdQuestions=questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId());
+            initializeGdOptions(attempt,gdQuestions,true);
+        }
+        // Unlike GD, ASO has no per-attempt option shuffle to lock in at
+        // creation time (persisted option order IS the display order,
+        // always -- see AsoApprovedQuestionPool's own Javadoc on this) --
+        // so there is no initializeAsoOptions(...,true) call here. A
+        // presentation snapshot is only ever created lazily, the first time
+        // a language switch is actually requested (see getAttemptState()),
+        // which is also the only time re-fetching from source is needed.
+        List<Question> asoQuestions = null;
+        if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory())) {
+            asoQuestions = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId());
+        }
+        // The findResumableAttempt() check above is a plain read, not a lock --
+        // it is NOT the concurrency guarantee. Two requests racing past it at
+        // the same instant (double-click, retried network call) can both
+        // reach this save(). The real guarantee is the DB-level partial unique
+        // index on (quiz_id, user_details_id) WHERE status='IN_PROGRESS' (see
+        // the 20261115 migration): at most one of two concurrent inserts for
+        // the same quiz+user can ever succeed; the other throws
+        // DataIntegrityViolationException, aborting THIS transaction, caught
+        // by startAttempt()'s outer wrapper above which retries in a fresh
+        // one (resumeAfterLostCreationRace()) rather than surfacing a raw
+        // conflict to the client.
         attempt = attemptRepository.save(attempt);
+        // Exposure is recorded here -- on an attempt actually being STARTED for
+        // the first time, in the SAME transaction as the Attempt row itself
+        // (this method is @Transactional) -- never at mere quiz generation
+        // (nothing was shown yet) and never twice for a resumed attempt (the
+        // early findResumableAttempt() return above never reaches this code a
+        // second time; a lost creation race never reaches it at all, since
+        // the save() above throws first). See QuestionExposure's own Javadoc.
+        if(gdQuestions!=null)recordGdQuestionExposures(attempt,quiz,gdQuestions);
+        if(asoQuestions!=null)recordAsoQuestionExposures(attempt,quiz,asoQuestions);
 
         // Funnel visibility (launch-readiness Priority 6) -- no PII, no
         // answer-key content, just enough to count starts and join against
@@ -230,6 +377,9 @@ public class QuizService {
         Attempt attempt = inProgress.get();
         if(GdQuestionBankService.isGd(quiz.getSubCategory())) {
             try { requireGdReady(quiz); } catch(AttemptExpiredException ex) {return Optional.empty();}
+        }
+        if(com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory())) {
+            try { requireAsoReady(quiz); } catch(AttemptExpiredException ex) {return Optional.empty();}
         }
         if (nowFor(attempt.getQuiz()).isAfter(effectiveDeadline(attempt))) {
             finalizeExpiredAttempt(attempt);
@@ -302,12 +452,16 @@ public class QuizService {
 
     private AttemptStartResponseDTO buildAttemptStartResponse(Attempt attempt) {
         List<Question> questions = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());
+        GdPresentation gd=gdPresentation(attempt,questions);
+        AsoPresentation aso=asoPresentation(attempt,questions);
         Map<Long, Long> selectedByQuestionId = attemptAnswerRepository.findByAttempt_Id(attempt.getId()).stream()
                 .filter(a -> a.getSelectedOption() != null)
                 .collect(Collectors.toMap(a -> a.getQuestion().getId(), a -> a.getSelectedOption().getId()));
 
         AttemptStartResponseDTO response = new AttemptStartResponseDTO();
         response.setAttemptId(attempt.getId());
+        if(gd!=null){response.setExamId("AGNIVEER_GD");response.setLanguage(gd.language());}
+        if(aso!=null){response.setLanguage(aso.language());}
         // This server always runs in UTC (see AttemptStartResponseDTO's
         // Javadoc) -- treating the naive LocalDateTime as UTC here is
         // correct, not an assumption, since that's the clock it came from.
@@ -327,22 +481,23 @@ public class QuizService {
         }
         response.setQuestions(questions.stream()
                 .filter(q -> response.getActivePaperId() == null || response.getActivePaperId().equals(q.getSection()))
-                .map(q -> toQuestionForAttemptDTO(q, selectedByQuestionId.get(q.getId())))
+                .map(q -> toQuestionForAttemptDTO(q, selectedByQuestionId.get(q.getId()),gd,aso))
                 .collect(Collectors.toList()));
         return response;
     }
 
-    private QuestionForAttemptDTO toQuestionForAttemptDTO(Question question, Long selectedOptionId) {
+    private QuestionForAttemptDTO toQuestionForAttemptDTO(Question question, Long selectedOptionId,GdPresentation gd,AsoPresentation aso) {
         QuestionForAttemptDTO dto = new QuestionForAttemptDTO();
         dto.setId(question.getId());
         dto.setSection(question.getSection());
-        dto.setPrompt(question.getPrompt());
+        dto.setPrompt(gd!=null?gd.items().get(question.getId()).prompt():aso!=null?aso.items().get(question.getId()).prompt():question.getPrompt());
         dto.setOrderIndex(question.getOrderIndex());
         dto.setSelectedOptionId(selectedOptionId);
-        dto.setOptions(question.getOptions().stream().map(opt -> {
+        List<QuestionOption> displayOptions = gd!=null?gdOptions(question,gd):aso!=null?asoOptions(question,aso):question.getOptions();
+        dto.setOptions(displayOptions.stream().map(opt -> {
             QuestionOptionDTO optDto = new QuestionOptionDTO();
             optDto.setId(opt.getId());
-            optDto.setText(opt.getText());
+            optDto.setText(gd!=null?gdText(question,opt,gd):aso!=null?asoText(question,opt,aso):opt.getText());
             return optDto;
             // Deliberately never sets isCorrect here -- see QuestionOptionDTO.
         }).collect(Collectors.toList()));
@@ -493,6 +648,10 @@ public class QuizService {
      */
     @Transactional
     public AttemptStartResponseDTO getAttemptState(Long attemptId, String callerUserId) {
+        return getAttemptState(attemptId,callerUserId,null);
+    }
+    @Transactional
+    public AttemptStartResponseDTO getAttemptState(Long attemptId,String callerUserId,String language) {
         Attempt attempt = loadOwnedAttempt(attemptId, callerUserId);
         if (!QuizAttemptStatus.IN_PROGRESS.name().equals(attempt.getStatus())) {
             throw new AttemptExpiredException("This attempt is no longer in progress. Check your result instead.");
@@ -500,6 +659,18 @@ public class QuizService {
         if (nowFor(attempt.getQuiz()).isAfter(effectiveDeadline(attempt))) {
             finalizeExpiredAttempt(attempt);
             throw new AttemptExpiredException("This attempt's time ran out. Check your result instead.");
+        }
+        if(GdQuestionBankService.isGd(attempt.getQuiz().getSubCategory())&&language!=null) {
+            var qs=questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());initializeGdOptions(attempt,qs,false);
+            try{attempt.setGdOptionOrderSnapshot(com.togsyn.tech.utility.GdAttemptOptions.withLanguage(attempt.getGdOptionOrderSnapshot(),gdCanonical(qs),attempt.getQuiz().getGdSourceBinding(),language));}
+            catch(IllegalStateException ex){throw new IllegalArgumentException("GD supports ENGLISH or TELUGU only");}
+            attemptRepository.save(attempt);
+        }
+        if(com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory())&&language!=null) {
+            var qs=questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());initializeAsoOptions(attempt,qs,false);
+            try{attempt.setAsoOptionOrderSnapshot(com.togsyn.tech.utility.AsoAttemptOptions.withLanguage(attempt.getAsoOptionOrderSnapshot(),asoCanonical(qs),bindingOrStaticPlaceholder(attempt.getQuiz()),language));}
+            catch(IllegalStateException ex){throw new IllegalArgumentException("ASO supports ENGLISH or TELUGU only");}
+            attemptRepository.save(attempt);
         }
         return buildAttemptStartResponse(attempt);
     }
@@ -518,6 +689,8 @@ public class QuizService {
     }
 
     private AttemptResultDTO buildResult(Attempt attempt, List<Question> allQuestions, List<AttemptAnswer> answers) {
+        GdPresentation gd=gdPresentation(attempt,allQuestions);
+        AsoPresentation aso=asoPresentation(attempt,allQuestions);
         Map<Long, AttemptAnswer> answersByQuestionId = answers.stream()
                 .collect(Collectors.toMap(a -> a.getQuestion().getId(), a -> a));
 
@@ -538,22 +711,23 @@ public class QuizService {
             AnswerReviewDTO review = new AnswerReviewDTO();
             review.setQuestionId(question.getId());
             review.setSection(section);
-            review.setPrompt(question.getPrompt());
-            review.setExplanation(question.getExplanation());
-            review.setOptions(question.getOptions().stream().map(opt -> {
+            review.setPrompt(gd!=null?gd.items().get(question.getId()).prompt():aso!=null?aso.items().get(question.getId()).prompt():question.getPrompt());
+            review.setExplanation(gd!=null?gd.items().get(question.getId()).explanation():aso!=null?aso.items().get(question.getId()).explanation():question.getExplanation());
+            List<QuestionOption> displayOptions = gd!=null?gdOptions(question,gd):aso!=null?asoOptions(question,aso):question.getOptions();
+            review.setOptions(displayOptions.stream().map(opt -> {
                 AnswerOptionReviewDTO optDto = new AnswerOptionReviewDTO();
                 optDto.setId(opt.getId());
-                optDto.setText(opt.getText());
+                optDto.setText(gd!=null?gdText(question,opt,gd):aso!=null?asoText(question,opt,aso):opt.getText());
                 optDto.setCorrect(opt.isCorrect());
                 return optDto;
             }).collect(Collectors.toList()));
             if (correctOption != null) {
                 review.setCorrectOptionId(correctOption.getId());
-                review.setCorrectOptionText(correctOption.getText());
+                review.setCorrectOptionText(gd!=null?gdText(question,correctOption,gd):aso!=null?asoText(question,correctOption,aso):correctOption.getText());
             }
             if (answer != null && answer.getSelectedOption() != null) {
                 review.setSelectedOptionId(answer.getSelectedOption().getId());
-                review.setSelectedOptionText(answer.getSelectedOption().getText());
+                review.setSelectedOptionText(gd!=null?gdText(question,answer.getSelectedOption(),gd):aso!=null?asoText(question,answer.getSelectedOption(),aso):answer.getSelectedOption().getText());
                 review.setCorrect(Boolean.TRUE.equals(answer.getIsCorrect()));
                 if (review.isCorrect()) {
                     sectionTally.get(section)[0]++;
@@ -597,11 +771,219 @@ public class QuizService {
             return attempt;
         }
         requireGdReady(attempt.getQuiz());
+        requireAsoReady(attempt.getQuiz());
         if(practice(attempt)) {
             gdQuestionBankService.requirePracticeBinding(attempt.getGdPracticePolicySnapshot(),attempt.getQuiz().getGdSourceBinding());
         }
         return attempt;
     }
+
+    /** Writes one QuestionExposure row per question that carries a real
+     * sourceQuestionId -- questions generated before that field existed, or
+     * by any path that never populates it, are silently skipped (not an
+     * error; they simply cannot participate in exposure tracking). No-op if
+     * questionExposureRepository isn't wired (feature not yet deployed
+     * everywhere) or the binding can't be parsed -- exposure recording must
+     * never be able to fail attempt creation itself; "did we successfully
+     * start the attempt" and "did we successfully record its exposure" are
+     * different concerns, and this method's own failure mode is to do
+     * nothing, not to throw. */
+    private void recordGdQuestionExposures(Attempt attempt, Quiz quiz, List<Question> gdQuestions) {
+        if (questionExposureRepository == null) return;
+        String approvedBankVersionId;
+        try {
+            approvedBankVersionId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(quiz.getGdSourceBinding()).path("bankSha256").asText();
+        } catch (Exception ex) {
+            log.warn("Could not parse GD source binding for exposure recording. quizId:{}", quiz.getId());
+            return;
+        }
+        for (Question q : gdQuestions) {
+            if (q.getSourceQuestionId() == null) continue;
+            var exposure = new com.togsyn.tech.entity.QuestionExposure();
+            exposure.setUserDetailsId(attempt.getUserDetails().getId());
+            exposure.setExamCategory(quiz.getSubCategory());
+            exposure.setQuestionId(q.getSourceQuestionId());
+            exposure.setApprovedBankVersionId(approvedBankVersionId);
+            exposure.setTier(quiz.getGenerationTier());
+            exposure.setQuizId(quiz.getId());
+            exposure.setAttemptId(attempt.getId());
+            exposure.setExposedAt(nowFor(quiz));
+            questionExposureRepository.save(exposure);
+        }
+    }
+    /** ASO equivalent of recordGdQuestionExposures() -- only ever called with
+     * asoQuestions when the quiz has a dynamic asoSourceBinding (see the
+     * startAttemptInTransaction() call site); the existing static select()
+     * path records no exposure, exactly as before this change. */
+    private void recordAsoQuestionExposures(Attempt attempt, Quiz quiz, List<Question> asoQuestions) {
+        if (questionExposureRepository == null) return;
+        if (quiz.getAsoSourceBinding() == null) return;
+        String approvedBankVersionId;
+        try {
+            approvedBankVersionId = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(quiz.getAsoSourceBinding()).path("approvedBankVersionId").asText();
+        } catch (Exception ex) {
+            log.warn("Could not parse ASO source binding for exposure recording. quizId:{}", quiz.getId());
+            return;
+        }
+        for (Question q : asoQuestions) {
+            if (q.getSourceQuestionId() == null) continue;
+            var exposure = new com.togsyn.tech.entity.QuestionExposure();
+            exposure.setUserDetailsId(attempt.getUserDetails().getId());
+            exposure.setExamCategory(quiz.getSubCategory());
+            exposure.setQuestionId(q.getSourceQuestionId());
+            exposure.setApprovedBankVersionId(approvedBankVersionId);
+            exposure.setTier(quiz.getGenerationTier());
+            exposure.setQuizId(quiz.getId());
+            exposure.setAttemptId(attempt.getId());
+            exposure.setExposedAt(nowFor(quiz));
+            questionExposureRepository.save(exposure);
+        }
+    }
+
+    private record AsoLocalized(String prompt,String explanation,Map<Long,String> text) {}
+    private record AsoPresentation(String language,Map<Long,List<Long>> orders,Map<Long,AsoLocalized> items) {}
+    private Map<Long,List<Long>> asoCanonical(List<Question> qs) {
+        Map<Long,List<Long>> result=new LinkedHashMap<>();for(var q:qs)result.put(q.getId(),q.getOptions().stream().map(QuestionOption::getId).toList());return result;
+    }
+    /** ASO equivalent of initializeGdOptions() -- same role, same matching-
+     * by-text approach to figure out which persisted DB option row
+     * corresponds to which stable "A"/"B"/"C"/"D" source identity (neither
+     * QuestionOption nor the existing static select() path has ever stored
+     * that identity directly). newAttempt=true only from
+     * startAttemptInTransaction(); every later call (resume, language
+     * switch, result view) passes false and reuses whatever snapshot
+     * already exists. A no-op for any non-ASO quiz. */
+    private void initializeAsoOptions(Attempt attempt,List<Question> qs,boolean newAttempt) {
+        if(!com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory()))return;
+        try {
+            var canonical=asoCanonical(qs);String binding=attempt.getQuiz().getAsoSourceBinding();
+            if(attempt.getAsoOptionOrderSnapshot()!=null){com.togsyn.tech.utility.AsoAttemptOptions.read(attempt.getAsoOptionOrderSnapshot(),canonical,bindingOrStaticPlaceholder(attempt.getQuiz()));return;}
+            String effectiveBinding=bindingOrStaticPlaceholder(attempt.getQuiz());
+            String language;
+            List<AsoQuestionBankService.Item> source;
+            if (binding != null) {
+                language = new com.fasterxml.jackson.databind.ObjectMapper().readTree(binding).path("language").asText();
+                source = asoQuestionBankService.resolveDynamicBinding(binding, language);
+            } else {
+                // Static path: deterministic by quizId+tier, re-callable for
+                // any language without a stored binding -- the generation
+                // language is whatever the Quiz's own language field says.
+                language = attempt.getQuiz().getLanguage();
+                source = asoQuestionBankService.select(attempt.getQuiz().getGenerationTier(), language, attempt.getQuiz().getId().toString());
+            }
+            var orders=new LinkedHashMap<Long,List<Long>>();
+            for(int i=0;i<qs.size();i++) {
+                var q=qs.get(i);var item=source.get(i);List<Long> ids=new ArrayList<>();
+                if(newAttempt)for(var option:item.options())ids.add(q.getOptions().stream().filter(o->o.getText().equals(option.text())).findFirst().orElseThrow().getId());
+                else ids.addAll(canonical.get(q.getId())); // Legacy attempts keep the order already presented.
+                orders.put(q.getId(),List.copyOf(ids));
+            }
+            attempt.setAsoOptionOrderSnapshot(com.togsyn.tech.utility.AsoAttemptOptions.create(orders,effectiveBinding,language));
+            if(attempt.getId()!=null)attemptRepository.save(attempt);
+        }catch(Exception ex){throw new AttemptExpiredException("ASO option order unavailable; attempt cannot be safely presented");}
+    }
+    /** AsoAttemptOptions hashes "binding" as its own tamper-detection anchor
+     * -- the static path has no real binding string to hash, so a stable,
+     * quiz-identity-derived placeholder stands in (never used for content
+     * lookup, only for snapshot identity continuity across calls on the
+     * SAME quiz). */
+    private String bindingOrStaticPlaceholder(Quiz quiz) {
+        return quiz.getAsoSourceBinding() != null ? quiz.getAsoSourceBinding() : "STATIC-ASO-" + quiz.getId();
+    }
+    private AsoPresentation asoPresentation(Attempt attempt,List<Question> qs) {
+        if(!com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory()))return null;
+        // No snapshot means no language switch has ever been requested on
+        // this attempt -- the persisted rows already ARE the correct
+        // display state (no shuffle to replay, unlike GD), so there is
+        // nothing to recompute and no reason to touch asoQuestionBankService
+        // at all. Only getAttemptState()'s explicit-language branch ever
+        // creates the first snapshot.
+        if(attempt.getAsoOptionOrderSnapshot()==null)return null;
+        try {
+            String effectiveBinding=bindingOrStaticPlaceholder(attempt.getQuiz());
+            var state=com.togsyn.tech.utility.AsoAttemptOptions.read(attempt.getAsoOptionOrderSnapshot(),asoCanonical(qs),effectiveBinding);
+            String asoBinding=attempt.getQuiz().getAsoSourceBinding();
+            List<AsoQuestionBankService.Item> original, translated;
+            if (asoBinding != null) {
+                String generationLanguage = new com.fasterxml.jackson.databind.ObjectMapper().readTree(asoBinding).path("language").asText();
+                original = asoQuestionBankService.resolveDynamicBinding(asoBinding, generationLanguage);
+                translated = asoQuestionBankService.resolveDynamicBinding(asoBinding, state.language());
+            } else {
+                String tier = attempt.getQuiz().getGenerationTier(), identity = attempt.getQuiz().getId().toString();
+                original = asoQuestionBankService.select(tier, attempt.getQuiz().getLanguage(), identity);
+                translated = asoQuestionBankService.select(tier, state.language(), identity);
+            }
+            Map<Long,AsoLocalized> items=new LinkedHashMap<>();
+            for(int i=0;i<qs.size();i++) {
+                var q=qs.get(i);var from=original.get(i);var to=translated.get(i);Map<Long,String> text=new HashMap<>();
+                for(var option:from.options()) {
+                    var id=q.getOptions().stream().filter(o->o.getText().equals(option.text())).findFirst().orElseThrow().getId();
+                    text.put(id,to.options().stream().filter(o->o.id().equals(option.id())).findFirst().orElseThrow().text());
+                }
+                items.put(q.getId(),new AsoLocalized(to.prompt(),to.explanation(),Map.copyOf(text)));
+            }
+            return new AsoPresentation(state.language(),state.orders(),Map.copyOf(items));
+        }catch(Exception ex){throw new AttemptExpiredException("ASO presentation unavailable: source or option identity changed");}
+    }
+    private List<QuestionOption> asoOptions(Question q,AsoPresentation aso) {
+        if(aso==null)return q.getOptions();Map<Long,QuestionOption> byId=new HashMap<>();q.getOptions().forEach(o->byId.put(o.getId(),o));
+        return aso.orders().get(q.getId()).stream().map(byId::get).toList();
+    }
+    private String asoText(Question q,QuestionOption option,AsoPresentation aso){return aso==null?option.getText():aso.items().get(q.getId()).text().get(option.getId());}
+
+    private record GdLocalized(String prompt,String explanation,Map<Long,String> text) {}
+    private record GdPresentation(String language,Map<Long,List<Long>> orders,Map<Long,GdLocalized> items) {}
+    private Map<Long,List<Long>> gdCanonical(List<Question> qs) {
+        Map<Long,List<Long>> result=new LinkedHashMap<>();for(var q:qs)result.put(q.getId(),q.getOptions().stream().map(QuestionOption::getId).toList());return result;
+    }
+    private void initializeGdOptions(Attempt attempt,List<Question> qs,boolean newAttempt) {
+        if(!GdQuestionBankService.isGd(attempt.getQuiz().getSubCategory()))return;
+        try {
+            var canonical=gdCanonical(qs);String binding=attempt.getQuiz().getGdSourceBinding();
+            if(attempt.getGdOptionOrderSnapshot()!=null){com.togsyn.tech.utility.GdAttemptOptions.read(attempt.getGdOptionOrderSnapshot(),canonical,binding);return;}
+            var source=GdQuestionBankService.isDynamicBinding(binding)
+                ? gdQuestionBankService.resolveDynamicBinding(binding,newAttempt)
+                : (newAttempt?gdQuestionBankService.prepareForNewAttempt(binding):gdQuestionBankService.selectBound(binding));
+            var orders=new LinkedHashMap<Long,List<Long>>();
+            for(int i=0;i<qs.size();i++) {
+                var q=qs.get(i);var item=source.items().get(i);List<Long> ids=new ArrayList<>();
+                if(newAttempt)for(var option:item.options())ids.add(q.getOptions().stream().filter(o->o.getText().equals(option.text())).findFirst().orElseThrow().getId());
+                else ids.addAll(canonical.get(q.getId())); // Legacy attempts keep the order already presented.
+                orders.put(q.getId(),List.copyOf(ids));
+            }
+            String language=new com.fasterxml.jackson.databind.ObjectMapper().readTree(binding).path("language").asText();
+            attempt.setGdOptionOrderSnapshot(com.togsyn.tech.utility.GdAttemptOptions.create(orders,binding,language));
+            if(attempt.getId()!=null)attemptRepository.save(attempt);
+        }catch(Exception ex){throw new AttemptExpiredException("GD option order unavailable; attempt cannot be safely presented");}
+    }
+    private GdPresentation gdPresentation(Attempt attempt,List<Question> qs) {
+        if(!GdQuestionBankService.isGd(attempt.getQuiz().getSubCategory()))return null;
+        initializeGdOptions(attempt,qs,false);
+        try {
+            var state=com.togsyn.tech.utility.GdAttemptOptions.read(attempt.getGdOptionOrderSnapshot(),gdCanonical(qs),attempt.getQuiz().getGdSourceBinding());
+            String gdBinding=attempt.getQuiz().getGdSourceBinding();
+            boolean isDynamic=GdQuestionBankService.isDynamicBinding(gdBinding);
+            var original=isDynamic?gdQuestionBankService.resolveDynamicBinding(gdBinding,false):gdQuestionBankService.selectBound(gdBinding);
+            var translated=isDynamic?gdQuestionBankService.resolveDynamicBinding(gdBinding,state.language(),false):gdQuestionBankService.inLanguage(gdBinding,state.language());
+            Map<Long,GdLocalized> items=new LinkedHashMap<>();
+            for(int i=0;i<qs.size();i++) {
+                var q=qs.get(i);var from=original.items().get(i);var to=translated.items().get(i);Map<Long,String> text=new HashMap<>();
+                for(var option:from.options()) {
+                    var id=q.getOptions().stream().filter(o->o.getText().equals(option.text())).findFirst().orElseThrow().getId();
+                    text.put(id,to.options().stream().filter(o->o.id().equals(option.id())).findFirst().orElseThrow().text());
+                }
+                items.put(q.getId(),new GdLocalized(to.prompt(),to.explanation(),Map.copyOf(text)));
+            }
+            return new GdPresentation(state.language(),state.orders(),Map.copyOf(items));
+        }catch(Exception ex){throw new AttemptExpiredException("GD presentation unavailable: source or option identity changed");}
+    }
+    private List<QuestionOption> gdOptions(Question q,GdPresentation gd) {
+        if(gd==null)return q.getOptions();Map<Long,QuestionOption> byId=new HashMap<>();q.getOptions().forEach(o->byId.put(o.getId(),o));
+        return gd.orders().get(q.getId()).stream().map(byId::get).toList();
+    }
+    private String gdText(Question q,QuestionOption option,GdPresentation gd){return gd==null?option.getText():gd.items().get(q.getId()).text().get(option.getId());}
 
     private boolean practice(Attempt a) {return GdQuestionBankService.isGd(a.getQuiz().getSubCategory())&&GdQuestionBankService.PRACTICE_MODE.equals(a.getScoringMode());}
     private AttemptResultDTO storedPracticeResult(Attempt a,boolean requireAccess) {

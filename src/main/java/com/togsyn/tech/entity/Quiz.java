@@ -20,6 +20,12 @@ public class Quiz {
     @Column(name = "gd_source_binding", columnDefinition = "TEXT")
     private String gdSourceBinding;
 
+    // Immutable ASO dynamic-assembly binding -- see ai-service's Quiz entity
+    // for the full Javadoc. New column -- requires a migration before
+    // production use; the dynamic ASO path stays disabled until then.
+    @Column(name = "aso_source_binding", columnDefinition = "TEXT")
+    private String asoSourceBinding;
+
     // Server-side authoritative time limit -- the deadline for an Attempt is
     // always computed as Attempt.startedAt + this value, never trusted from
     // the client. See QuizService.
@@ -64,5 +70,15 @@ public class Quiz {
     // read which grade an Olympiad certificate was earned at.
     @Column(name = "grade")
     private String grade;
+
+    // ENGLISH | HINDI | TELUGU -- the language the generated question text
+    // was written in. Written by ai-service's QuizGenerationService at
+    // generation time (same quizzes table, same column -- no new column
+    // needed here, just a missing mapping on this service's side). Needed
+    // for ASO's language-switching support (see QuizService.initializeAsoOptions()),
+    // which must re-derive the ORIGINAL generation language for the static
+    // select() path (no stored binding to read it from, unlike the dynamic path).
+    @Column(name = "language")
+    private String language;
 
 }

@@ -39,9 +39,10 @@ public class QuizController {
     @GetMapping("/attempts/{attemptId}")
     public ResponseEntity<AttemptStartResponseDTO> getAttemptState(
             @PathVariable Long attemptId,
+            @RequestParam(required=false) String language,
             @AuthenticationPrincipal Jwt jwt) {
         String callerUserId = jwt.getSubject();
-        return ResponseEntity.ok(quizService.getAttemptState(attemptId, callerUserId));
+        return ResponseEntity.ok(quizService.getAttemptState(attemptId, callerUserId,language));
     }
 
     @PostMapping("/attempts/{attemptId}/pause")

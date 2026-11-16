@@ -53,4 +53,15 @@ public class Question {
     @OneToMany(mappedBy = "question", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<QuestionOption> options;
 
+    // The REAL bank question ID (e.g. "AGN-RY2027-GD-001") this row was
+    // generated from -- null for anything not sourced from a hash-pinned
+    // bank (Gemini-generated content, for instance, has no such identity).
+    // Added for the unlimited-mock-test-engine's per-question exposure
+    // tracking (see QuestionExposure), which cannot work without this: this
+    // row's own auto-generated `id` is a fresh database identity every
+    // generation, never the same across two different quizzes even when
+    // they happen to include the exact same real question.
+    @Column(name = "source_question_id")
+    private String sourceQuestionId;
+
 }

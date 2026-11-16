@@ -11,6 +11,11 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 public class Attempt {
+    @Column(name="gd_option_order_snapshot",columnDefinition="TEXT")
+    @com.fasterxml.jackson.annotation.JsonIgnore private String gdOptionOrderSnapshot;
+
+    @Column(name="aso_option_order_snapshot",columnDefinition="TEXT")
+    @com.fasterxml.jackson.annotation.JsonIgnore private String asoOptionOrderSnapshot;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
