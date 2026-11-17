@@ -29,10 +29,24 @@ public class AsoQuestionBankService {
     @Value("${academy.aso.practice-review-mode:HUMAN}") private String practiceReviewMode;
     @Value("${academy.aso.ai-review-root:}") private String aiReviewRoot;
     @Value("${academy.aso.ai-review-sha256:}") private String aiReviewSha;
+    // A dynamic-assembly binding only ever names ONE content version by its
+    // bank hash (it has no "forms" concept at all -- see encodeBinding()).
+    // Without this, resolveDynamicBinding() hard-required the binding's
+    // approvedBankVersionId to equal whatever is CURRENTLY active, so any
+    // in-progress/pending ASO attempt became permanently unresolvable the
+    // moment the active version rotated -- confirmed as a real, reproduced
+    // incident during this same engagement's GD content-rotation work
+    // (GD has an identical, still-unfixed gap for its own dynamic bindings).
+    // Format mirrors GdQuestionBankService.retiredContentVersionsCsv exactly:
+    // "root|bankSha256|blueprintSha256|formsSha256" per entry, ';'-separated.
+    // A version's hash should stay listed here forever once retired --
+    // "no longer active" and "no longer resolvable" are different questions.
+    @Value("${academy.aso.retired-content-versions:}") private String retiredContentVersionsCsv;
     private final ObjectMapper mapper = new ObjectMapper();
     public record Option(String id, String text) {}
     public record Item(String id, String paperId, String prompt, String explanation,
                        List<Option> options, String correctOptionId, int correctMarks, double negativeFraction) {}
+    private record ContentVersion(String root, String bankSha, String blueprintSha, String formsSha) {}
     private record Source(JsonNode bank, JsonNode blueprint, JsonNode forms) {}
     private static void check(boolean ok, String reason) {
         if (!ok) throw new IllegalStateException("ASO unavailable: " + reason);
@@ -136,12 +150,40 @@ public class AsoQuestionBankService {
      * activeQuestionMetadata() below, which layers real per-question
      * approval back on top of this. source()/select()/requireScoredReady()
      * are completely unchanged by this method's existence. */
-    private Source rawSource() {
-        check(root != null && !root.isBlank(), "private source root required");
+    private ContentVersion activeVersion() {
+        return new ContentVersion(root, bankSha, blueprintSha, formsSha);
+    }
+    private List<ContentVersion> retiredVersions() {
+        List<ContentVersion> versions = new ArrayList<>();
+        if (retiredContentVersionsCsv == null || retiredContentVersionsCsv.isBlank()) return versions;
+        for (String entry : retiredContentVersionsCsv.split(";")) {
+            if (entry.isBlank()) continue;
+            String[] p = entry.strip().split("\\|", 4);
+            check(p.length == 4, "malformed academy.aso.retired-content-versions entry");
+            versions.add(new ContentVersion(p[0], p[1], p[2], p[3]));
+        }
+        return versions;
+    }
+    /** A dynamic binding only ever names a bank hash -- resolves it against
+     * the active version first, then every retired one, so an attempt bound
+     * to a superseded version keeps working forever (its files are never
+     * deleted, only moved out of the active mount). Returns null, never
+     * throws, if genuinely not found anywhere -- the caller turns that into
+     * its own precise error, same contract as GdQuestionBankService's
+     * resolveVersion(). */
+    private ContentVersion resolveVersionByBankSha(String bankSha256) {
+        ContentVersion active = activeVersion();
+        if (Objects.equals(active.bankSha(), bankSha256)) return active;
+        for (ContentVersion v : retiredVersions()) if (Objects.equals(v.bankSha(), bankSha256)) return v;
+        return null;
+    }
+    private Source rawSource() { return rawSource(activeVersion()); }
+    private Source rawSource(ContentVersion ctx) {
+        check(ctx.root() != null && !ctx.root().isBlank(), "private source root required");
         try {
-            JsonNode bank = read("question-bank.private.json", bankSha);
-            JsonNode blueprint = read("blueprint.v1.json", blueprintSha);
-            JsonNode forms = read("mock-definitions.private.json", formsSha);
+            JsonNode bank = readAt(ctx.root(), "question-bank.private.json", ctx.bankSha());
+            JsonNode blueprint = readAt(ctx.root(), "blueprint.v1.json", ctx.blueprintSha());
+            JsonNode forms = readAt(ctx.root(), "mock-definitions.private.json", ctx.formsSha());
             check("1.0.0".equals(bank.path("schemaVersion").asText()) &&
                     "1.0.0".equals(blueprint.path("schemaVersion").asText()), "unsupported version");
             check("TGPSC_ASO".equals(bank.path("examId").asText()), "wrong examination");
@@ -258,8 +300,9 @@ public class AsoQuestionBankService {
      * to have already selected only IDs activeQuestionMetadata() reported as
      * individuallyEligible. Options are returned in canonical (unshuffled)
      * stored order -- shuffling for presentation is ExamAssemblyService's job. */
-    public Item questionContent(String questionId, String language) {
-        Source s = rawSource();
+    public Item questionContent(String questionId, String language) { return questionContent(questionId, language, activeVersion()); }
+    private Item questionContent(String questionId, String language, ContentVersion ctx) {
+        Source s = rawSource(ctx);
         JsonNode match = null;
         for (JsonNode q : s.bank().path("questions")) {
             if (questionId.equals(q.path("id").asText())) { match = q; break; }
@@ -286,13 +329,14 @@ public class AsoQuestionBankService {
         try {
             JsonNode b = mapper.readTree(binding);
             check(DYNAMIC_MODE.equals(b.path("mode").asText()), "not a dynamic-assembly binding");
-            check(activeVersionId().equals(b.path("approvedBankVersionId").asText()), "bound dynamic-assembly content version changed");
+            ContentVersion ctx = resolveVersionByBankSha(b.path("approvedBankVersionId").asText());
+            check(ctx != null, "bound dynamic-assembly content version is neither active nor a known retired version");
             check(language != null && Set.of("ENGLISH", "TELUGU").contains(language), "English/Telugu required");
             List<String> ids = new ArrayList<>();
             for (JsonNode id : b.path("questionIds")) ids.add(id.asText());
             check(!ids.isEmpty(), "empty dynamic-assembly binding");
             List<Item> items = new ArrayList<>();
-            for (String id : ids) items.add(questionContent(id, language));
+            for (String id : ids) items.add(questionContent(id, language, ctx));
             return List.copyOf(items);
         } catch (IllegalStateException e) { throw e; }
         catch (Exception e) { throw new IllegalStateException("ASO unavailable: invalid dynamic-assembly binding"); }
