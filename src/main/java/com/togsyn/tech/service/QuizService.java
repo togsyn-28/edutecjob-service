@@ -663,7 +663,7 @@ public class QuizService {
         if(GdQuestionBankService.isGd(attempt.getQuiz().getSubCategory())&&language!=null) {
             var qs=questionRepository.findByQuiz_IdOrderByOrderIndexAsc(attempt.getQuiz().getId());initializeGdOptions(attempt,qs,false);
             try{attempt.setGdOptionOrderSnapshot(com.togsyn.tech.utility.GdAttemptOptions.withLanguage(attempt.getGdOptionOrderSnapshot(),gdCanonical(qs),attempt.getQuiz().getGdSourceBinding(),language));}
-            catch(IllegalStateException ex){throw new IllegalArgumentException("GD supports ENGLISH or TELUGU only");}
+            catch(IllegalStateException ex){throw new IllegalArgumentException("GD supports ENGLISH, TELUGU or HINDI only");}
             attemptRepository.save(attempt);
         }
         if(com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory())&&language!=null) {

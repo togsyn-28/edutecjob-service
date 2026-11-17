@@ -26,7 +26,7 @@ public final class GdAttemptOptions {
   try {
    check(raw!=null&&!raw.isBlank()&&raw.length()<100000);JsonNode n=JSON.readTree(raw);
    check("GD_ATTEMPT_OPTIONS_V1".equals(n.path("schemaVersion").asText())&&hash(binding).equals(n.path("bindingSha256").asText()));
-   String language=n.path("displayLanguage").asText();check(Set.of("ENGLISH","TELUGU").contains(language));
+   String language=n.path("displayLanguage").asText();check(Set.of("ENGLISH","TELUGU","HINDI").contains(language));
    check(n.path("orders").isObject()&&n.path("orders").size()==canonical.size()&&canonical.size()==50);
    Map<Long,List<Long>> orders=new LinkedHashMap<>();
    for(var e:canonical.entrySet()) {
@@ -39,6 +39,6 @@ public final class GdAttemptOptions {
   }catch(Exception e){throw new IllegalStateException("GD option-order snapshot is invalid",e);}
  }
  public static String withLanguage(String raw,Map<Long,List<Long>> canonical,String binding,String language){
-  State old=read(raw,canonical,binding);check(Set.of("ENGLISH","TELUGU").contains(language));return create(old.orders(),binding,language);
+  State old=read(raw,canonical,binding);check(Set.of("ENGLISH","TELUGU","HINDI").contains(language));return create(old.orders(),binding,language);
  }
 }

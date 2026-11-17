@@ -304,7 +304,7 @@ public class GdQuestionBankService {
     // instead, which can legitimately resolve a retired version.
     public Selection prepare(String formId,String language,boolean shuffleForNewAttempt) {
         check(enabled||practiceEnabled,"scored switch is off");
-        check(language!=null&&Set.of("ENGLISH","TELUGU").contains(language),"English/Telugu required");
+        check(language!=null&&Set.of("ENGLISH","TELUGU","HINDI").contains(language),"English, Telugu or Hindi required");
         ContentVersion ctx=activeVersion();
         try {
             Source s=source(ctx);JsonNode policy=selectedPolicy(s,ctx);
@@ -329,7 +329,7 @@ public class GdQuestionBankService {
      * option order as stored (canonical/deterministic); true applies a fresh
      * SecureRandom shuffle. */
     private Item itemFor(String questionId,JsonNode q,String language,JsonNode policy,boolean shuffleForNewAttempt) {
-        String lang="TELUGU".equals(language)?"te":"en";
+        String lang="TELUGU".equals(language)?"te":"HINDI".equals(language)?"hi":"en";
         List<Option> options=new ArrayList<>();
         for(JsonNode o:q.path("options"))options.add(new Option(o.path("id").asText(),o.path("text").path(lang).asText()));
         if(shuffleForNewAttempt) Collections.shuffle(options,ATTEMPT_RANDOM);
@@ -365,7 +365,7 @@ public class GdQuestionBankService {
      * historicalPracticeResultsNeverUseFutureOfficialPolicyOrChangedQuestions. */
     private Selection resolveExisting(ContentVersion ctx,String formId,String language,boolean shuffleOptions) {
         check(enabled||practiceEnabled,"scored switch is off");
-        check(language!=null&&Set.of("ENGLISH","TELUGU").contains(language),"English/Telugu required");
+        check(language!=null&&Set.of("ENGLISH","TELUGU","HINDI").contains(language),"English, Telugu or Hindi required");
         try {
             Source s=source(ctx);JsonNode policy=selectedPolicy(s,ctx,false);
             check(formId!=null&&s.versions.containsKey(formId),"select a known GD form");
@@ -654,7 +654,7 @@ public class GdQuestionBankService {
             JsonNode b=parseBinding(binding);
             check(DYNAMIC_MODE.equals(b.path("mode").asText()),"not a dynamic-assembly binding");
             check(activeVersionId().equals(b.path("approvedBankVersionId").asText()),"bound dynamic-assembly content version changed");
-            check(language!=null&&Set.of("ENGLISH","TELUGU").contains(language),"English/Telugu required");
+            check(language!=null&&Set.of("ENGLISH","TELUGU","HINDI").contains(language),"English, Telugu or Hindi required");
             List<String> ids=new ArrayList<>();for(JsonNode id:b.path("questionIds"))ids.add(id.asText());
             check(!ids.isEmpty(),"empty dynamic-assembly binding");
             List<Item> items=new ArrayList<>();
