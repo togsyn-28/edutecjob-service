@@ -19,6 +19,16 @@ public class AsoQuestionBankService {
     @Value("${academy.aso.bank-sha256:}") private String bankSha;
     @Value("${academy.aso.blueprint-sha256:}") private String blueprintSha;
     @Value("${academy.aso.forms-sha256:}") private String formsSha;
+    // Mirrors the ai-service copy's practice-enabled/practice-review-mode
+    // pattern exactly (see that file for the full rationale). HUMAN is the
+    // default, so nothing changes unless deliberately switched. The
+    // official/scored path above (source()/requireScoredReady()) always
+    // requires the full human gate regardless of this.
+    public static final String HUMAN_REVIEW = "HUMAN", AI_ASSISTED = "AI_ASSISTED";
+    @Value("${academy.aso.practice-enabled:false}") private boolean practiceEnabled;
+    @Value("${academy.aso.practice-review-mode:HUMAN}") private String practiceReviewMode;
+    @Value("${academy.aso.ai-review-root:}") private String aiReviewRoot;
+    @Value("${academy.aso.ai-review-sha256:}") private String aiReviewSha;
     private final ObjectMapper mapper = new ObjectMapper();
     public record Option(String id, String text) {}
     public record Item(String id, String paperId, String prompt, String explanation,
@@ -28,8 +38,12 @@ public class AsoQuestionBankService {
         if (!ok) throw new IllegalStateException("ASO unavailable: " + reason);
     }
     private JsonNode read(String name, String expected) throws Exception {
+        return readAt(root, name, expected);
+    }
+    private JsonNode readAt(String location, String name, String expected) throws Exception {
+        check(location != null && !location.isBlank(), "private source root required");
         check(expected != null && expected.matches("[0-9a-f]{64}"), "explicit source hash required");
-        Path folder = Path.of(root).toRealPath();
+        Path folder = Path.of(location).toRealPath();
         Path file = folder.resolve(name);
         check(!Files.isSymbolicLink(file) && file.toRealPath().startsWith(folder), "unsafe source path");
         byte[] raw = Files.readAllBytes(file);
@@ -199,15 +213,39 @@ public class AsoQuestionBankService {
         };
     }
 
+    private record AiReviewFacts(Set<String> reviewed, Set<String> excluded) {}
+    private AiReviewFacts aiReviewFacts() {
+        if (!(practiceEnabled && AI_ASSISTED.equals(practiceReviewMode))) return new AiReviewFacts(Set.of(), Set.of());
+        try {
+            JsonNode review = readAt(aiReviewRoot, "ai-practice-content-review.private.json", aiReviewSha);
+            Set<String> reviewed = new HashSet<>(), excluded = new HashSet<>();
+            for (JsonNode id : review.path("reviewedQuestionIds")) reviewed.add(id.asText());
+            for (JsonNode id : review.path("excludedQuestionIds")) excluded.add(id.asText());
+            return new AiReviewFacts(reviewed, excluded);
+        } catch (Exception ex) {
+            throw new IllegalStateException("ASO unavailable: AI practice review source validation failed");
+        }
+    }
+
     public List<QuestionMetadata> activeQuestionMetadata() {
         Source s = rawSource();
+        boolean aiAssisted = practiceEnabled && AI_ASSISTED.equals(practiceReviewMode);
+        AiReviewFacts facts = aiAssisted ? aiReviewFacts() : null;
         List<QuestionMetadata> result = new ArrayList<>();
         for (JsonNode q : s.bank().path("questions")) {
-            boolean eligible = "APPROVED".equals(q.path("status").asText())
-                    && q.path("educatorApproved").isBoolean() && q.path("educatorApproved").asBoolean()
-                    && q.path("teluguApproved").isBoolean() && q.path("teluguApproved").asBoolean();
-            String reason = eligible ? null : "question not yet individually approved (status/educator/Telugu review pending)";
-            result.add(new QuestionMetadata(q.path("id").asText(), q.path("paperId").asText(), q.path("topic").asText(),
+            String id = q.path("id").asText();
+            boolean eligible; String reason;
+            if (aiAssisted) {
+                eligible = facts.reviewed().contains(id) && !facts.excluded().contains(id);
+                reason = eligible ? null : (facts.excluded().contains(id)
+                    ? "excluded by AI-assisted content review" : "not yet covered by AI-assisted content review");
+            } else {
+                eligible = "APPROVED".equals(q.path("status").asText())
+                        && q.path("educatorApproved").isBoolean() && q.path("educatorApproved").asBoolean()
+                        && q.path("teluguApproved").isBoolean() && q.path("teluguApproved").asBoolean();
+                reason = eligible ? null : "question not yet individually approved (status/educator/Telugu review pending)";
+            }
+            result.add(new QuestionMetadata(id, q.path("paperId").asText(), q.path("topic").asText(),
                     mapDifficulty(q.path("difficulty").asText()), eligible, reason));
         }
         return result;
