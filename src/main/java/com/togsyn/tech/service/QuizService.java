@@ -56,9 +56,39 @@ public class QuizService {
         return GdQuestionBankService.isGd(quiz.getSubCategory()) || com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory())
                 ? LocalDateTime.now(ZoneOffset.UTC) : LocalDateTime.now();
     }
+    // "AI_ASSISTED_AUTOMATED" -- must match AsoQuestionBankService.REVIEW_TYPE_AI
+    // in ai-service (the service that actually writes this field into a
+    // binding at generation time via AsoDynamicAssemblyService.encodeBinding()).
+    // Not referenced as a shared constant because this edutecjob-service copy
+    // of AsoQuestionBankService never builds bindings and has no need for the
+    // constant otherwise -- duplicating the literal here is the same tradeoff
+    // already accepted for the two services' otherwise-identical copies of
+    // AsoQuestionBankService itself.
+    private static final String ASO_REVIEW_TYPE_AI_ASSISTED = "AI_ASSISTED_AUTOMATED";
+
     private void requireAsoEnabled(Quiz quiz) {
-        if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory()) && !asoScoredEnabled)
-            throw new AttemptExpiredException("ASO scored access disabled: official marking and content review pending");
+        if (!com.togsyn.tech.utility.AsoPaperPolicy.isAso(quiz.getSubCategory())) return;
+        if (asoScoredEnabled) return;
+        // A quiz generated under the AI-reviewed practice pathway carries its
+        // own permanent, per-attempt record of that fact (contentReviewType,
+        // written once at generation time) -- this is intentionally read from
+        // the quiz's own binding rather than from live config, so a later
+        // config change can never retroactively flip what an already-generated
+        // attempt is allowed to do. Official/scored access still requires
+        // asoScoredEnabled unconditionally, exactly as before.
+        if (isAiAssistedPracticeBinding(quiz.getAsoSourceBinding())) return;
+        throw new AttemptExpiredException("ASO scored access disabled: official marking and content review pending");
+    }
+
+    private static boolean isAiAssistedPracticeBinding(String asoSourceBinding) {
+        if (asoSourceBinding == null) return false;
+        try {
+            String reviewType = new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(asoSourceBinding).path("contentReviewType").asText(null);
+            return ASO_REVIEW_TYPE_AI_ASSISTED.equals(reviewType);
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     private void requireGdReady(Quiz quiz) {
@@ -99,7 +129,8 @@ public class QuizService {
      * also a no-op when asoSourceBinding is null (the existing static
      * 20-form-equivalent select() path has no stored binding to re-verify;
      * unchanged behavior). Only acts on a genuinely dynamic ASO binding:
-     * re-fetches the exact 300 questions it names (never re-selects) via
+     * re-fetches the exact questions it names (always one paper's worth,
+     * 150 -- never re-selects) via
      * AsoQuestionBankService.resolveDynamicBinding(), in the binding's own
      * stored generation language (not whatever display language the
      * attempt happens to be in right now -- that would make this structural
@@ -114,9 +145,17 @@ public class QuizService {
                 .readTree(quiz.getAsoSourceBinding()).path("language").asText();
             var source = asoQuestionBankService.resolveDynamicBinding(quiz.getAsoSourceBinding(), generationLanguage);
             var persisted = questionRepository.findByQuiz_IdOrderByOrderIndexAsc(quiz.getId());
-            if (!Integer.valueOf(18000).equals(quiz.getDurationSeconds()) || persisted.size() != 300 || source.size() != 300)
+            // A dynamic ASO binding always scopes generation to exactly one
+            // paper -- see AsoDynamicAssemblyService.assembleForNewAttempt(),
+            // which requires a single paperId -- so this is always the
+            // single-paper (150-question/PAPER_SECONDS) shape. The combined
+            // two-paper/18000-second shape belongs only to the separate
+            // static select() path, which has no binding at all and already
+            // returned above before reaching this check.
+            if (!com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(quiz.getDurationSeconds())
+                    || persisted.size() != source.size())
                 throw new IllegalStateException("ASO structure changed");
-            for (int i = 0; i < 300; i++) {
+            for (int i = 0; i < source.size(); i++) {
                 Question q = persisted.get(i);
                 var expected = source.get(i);
                 if (!Objects.equals(q.getSection(), expected.paperId()) || !Objects.equals(q.getPrompt(), expected.prompt())
@@ -471,13 +510,26 @@ public class QuizService {
         if(practice(attempt)) {response.setScoringMode(attempt.getScoringMode());response.setScoringPolicyId(attempt.getScoringPolicyId());response.setScoringPolicyVersion(attempt.getScoringPolicyVersion());response.setScoringDisclaimer(GdQuestionBankService.PRACTICE_LABEL);}
         if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory())) {
             var start=response.getStartedAt();
-            var window=com.togsyn.tech.utility.AsoPaperPolicy.window(start,java.time.Instant.now());
             response.setExamId("TGPSC_ASO");
-            response.setActivePaperId(window.paperId());
-            response.setPaperDeadline(window.deadline());
-            response.setPaperWindows(List.of(
-                new AttemptStartResponseDTO.PaperWindow("PAPER_I",start,start.plusSeconds(9000)),
-                new AttemptStartResponseDTO.PaperWindow("PAPER_II",start.plusSeconds(9000),start.plusSeconds(18000))));
+            if (com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(attempt.getQuiz().getDurationSeconds())) {
+                // A single-paper quiz has exactly one paper's worth of
+                // questions persisted to begin with -- there is no second
+                // paper to transition into, so the whole attempt duration
+                // belongs to whichever paper this quiz actually contains
+                // (read from its own persisted questions, not assumed).
+                String soloPaperId = questions.isEmpty() ? "PAPER_I" : questions.get(0).getSection();
+                var deadline = start.plusSeconds(attempt.getQuiz().getDurationSeconds());
+                response.setActivePaperId(soloPaperId);
+                response.setPaperDeadline(deadline);
+                response.setPaperWindows(List.of(new AttemptStartResponseDTO.PaperWindow(soloPaperId, start, deadline)));
+            } else {
+                var window=com.togsyn.tech.utility.AsoPaperPolicy.window(start,java.time.Instant.now());
+                response.setActivePaperId(window.paperId());
+                response.setPaperDeadline(window.deadline());
+                response.setPaperWindows(List.of(
+                    new AttemptStartResponseDTO.PaperWindow("PAPER_I",start,start.plusSeconds(9000)),
+                    new AttemptStartResponseDTO.PaperWindow("PAPER_II",start.plusSeconds(9000),start.plusSeconds(18000))));
+            }
         }
         response.setQuestions(questions.stream()
                 .filter(q -> response.getActivePaperId() == null || response.getActivePaperId().equals(q.getSection()))
@@ -525,8 +577,14 @@ public class QuizService {
             throw new QuizNotFoundException("Question does not belong to this attempt's quiz");
         }
 
-        if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory()) &&
-                !com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed(question.getSection(),
+        // Cross-paper window enforcement only means anything for the combined
+        // (both-papers-in-one-quiz) shape -- a single-paper quiz has only one
+        // paper's questions to begin with (question.getQuiz() was just
+        // confirmed to match above), so there is no other window to stray
+        // into; the generic deadline check above already covers it.
+        if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory())
+                && !com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(attempt.getQuiz().getDurationSeconds())
+                && !com.togsyn.tech.utility.AsoPaperPolicy.answerAllowed(question.getSection(),
                     attempt.getStartedAt().toInstant(ZoneOffset.UTC),java.time.Instant.now()))
             throw new AttemptExpiredException("Question is outside the current ASO paper window");
 
@@ -565,8 +623,13 @@ public class QuizService {
         if (!QuizAttemptStatus.IN_PROGRESS.name().equals(attempt.getStatus())) {
             throw new AttemptExpiredException("This attempt is not open for submission.");
         }
-        if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory()) &&
-                java.time.Instant.now().isBefore(attempt.getStartedAt().toInstant(ZoneOffset.UTC).plusSeconds(9000)))
+        // The "wait for Paper II" gate only makes sense for the combined
+        // (both-papers-in-one-quiz) shape -- a single-paper quiz is its own
+        // complete, standalone test and can be submitted as soon as the
+        // candidate is ready, exactly like every other exam type.
+        if (com.togsyn.tech.utility.AsoPaperPolicy.isAso(attempt.getQuiz().getSubCategory())
+                && !com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(attempt.getQuiz().getDurationSeconds())
+                && java.time.Instant.now().isBefore(attempt.getStartedAt().toInstant(ZoneOffset.UTC).plusSeconds(9000)))
             throw new AttemptExpiredException("ASO final submission is available in Paper II; Paper I advances automatically");
         boolean late = nowFor(attempt.getQuiz()).isAfter(effectiveDeadline(attempt));
 

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -486,6 +487,39 @@ class QuizServiceTest {
         assertThrows(AttemptExpiredException.class,()->quizService.startAttempt(1L,"keycloak-user-1"));
         verifyNoInteractions(attemptRepository,attemptAnswerRepository,questionRepository,userDetailsRepository);
     }
+    // Regression test for the production bug found 2026-11-17: requireAsoEnabled()
+    // predates the AI-reviewed practice pathway and originally blocked every ASO
+    // attempt -- scored or practice -- whenever scored-enabled was false, since it
+    // never looked at the quiz's own binding. These exercise the fixed gate
+    // directly (requireAsoReady()'s real content-resolution isn't under test here).
+    @Test void asoAttemptEnabledGateAllowsAGenuineAiAssistedPracticeBindingEvenWhenScoredIsOff() {
+        quiz.setSubCategory("TGPSC_ASO");
+        quiz.setAsoSourceBinding("{\"contentReviewType\":\"AI_ASSISTED_AUTOMATED\"}");
+        assertThatCode(()->org.springframework.test.util.ReflectionTestUtils.invokeMethod(quizService,"requireAsoEnabled",quiz))
+            .doesNotThrowAnyException();
+    }
+    @Test void asoAttemptEnabledGateStillBlocksAHumanReviewedBindingWhenScoredIsOff() {
+        quiz.setSubCategory("TGPSC_ASO");
+        quiz.setAsoSourceBinding("{\"contentReviewType\":\"HUMAN_APPROVED\"}");
+        assertThrows(AttemptExpiredException.class,
+            ()->org.springframework.test.util.ReflectionTestUtils.invokeMethod(quizService,"requireAsoEnabled",quiz));
+    }
+    @Test void asoAttemptEnabledGateStillBlocksANullBindingWhenScoredIsOff() {
+        quiz.setSubCategory("TGPSC_ASO");quiz.setAsoSourceBinding(null);
+        assertThrows(AttemptExpiredException.class,
+            ()->org.springframework.test.util.ReflectionTestUtils.invokeMethod(quizService,"requireAsoEnabled",quiz));
+    }
+    @Test void asoAttemptEnabledGateStillBlocksMalformedBindingJsonWhenScoredIsOff() {
+        quiz.setSubCategory("TGPSC_ASO");quiz.setAsoSourceBinding("not-json");
+        assertThrows(AttemptExpiredException.class,
+            ()->org.springframework.test.util.ReflectionTestUtils.invokeMethod(quizService,"requireAsoEnabled",quiz));
+    }
+    @Test void asoAttemptEnabledGateAllowsAnythingOnceScoredIsOnRegardlessOfBinding() {
+        org.springframework.test.util.ReflectionTestUtils.setField(quizService,"asoScoredEnabled",true);
+        quiz.setSubCategory("TGPSC_ASO");quiz.setAsoSourceBinding(null);
+        assertThatCode(()->org.springframework.test.util.ReflectionTestUtils.invokeMethod(quizService,"requireAsoEnabled",quiz))
+            .doesNotThrowAnyException();
+    }
     @Test void asoPaperBoundaryIsServerControlledAndEndExclusive() {
         var start=java.time.Instant.parse("2026-11-11T00:00:00Z");
         var policy=com.togsyn.tech.utility.AsoPaperPolicy.class;
@@ -499,6 +533,24 @@ class QuizServiceTest {
         assertThrows(IllegalStateException.class,()->com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(18000,149,151,300));
         assertThrows(IllegalStateException.class,()->com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(9000,150,150,300));
         com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(18000,150,150,300);
+    }
+    // Regression tests for the production bug found 2026-11-18: generation
+    // (ai-service) has always scoped a dynamic ASO quiz to exactly one paper
+    // (150 questions/9000 seconds), but AsoPaperPolicy/QuizService assumed
+    // every ASO quiz was the combined 300-question/18000-second shape --
+    // requireStructure() rejected every real single-paper quiz outright, and
+    // (fixed separately below) a standalone PAPER_II quiz would have shown
+    // zero questions and been impossible to answer or submit.
+    @Test void asoAcceptsEitherSinglePaperStructure() {
+        com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(9000,150,0,150);
+        com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(9000,0,150,150);
+        assertThrows(IllegalStateException.class,()->com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(9000,149,0,149));
+        assertThrows(IllegalStateException.class,()->com.togsyn.tech.utility.AsoPaperPolicy.requireStructure(9000,75,75,150));
+    }
+    @Test void asoIsSinglePaperOnlyMatchesTheSinglePaperDuration() {
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(9000)).isTrue();
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(18000)).isFalse();
+        assertThat(com.togsyn.tech.utility.AsoPaperPolicy.isSinglePaper(null)).isFalse();
     }
     @Test void asoCannotPauseEvenWhenScoredSwitchIsSetInSyntheticTest() {
         org.springframework.test.util.ReflectionTestUtils.setField(quizService,"asoScoredEnabled",true);
@@ -563,6 +615,46 @@ class QuizServiceTest {
             syntheticAsoAttempt(60);
             assertThrows(AttemptExpiredException.class,()->quizService.submitAttempt(2L,"keycloak-user-1"));
             verifyNoInteractions(attemptAnswerRepository);verify(attemptRepository,never()).save(any());
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+
+    private Attempt syntheticSinglePaperAsoAttempt(int elapsed) {
+        org.springframework.test.util.ReflectionTestUtils.setField(quizService,"asoScoredEnabled",true);
+        quiz.setSubCategory("TGPSC_ASO");quiz.setDurationSeconds(9000);
+        var a=new Attempt();a.setId(2L);a.setQuiz(quiz);a.setUserDetails(userDetails);
+        a.setStartedAt(LocalDateTime.now().minusSeconds(elapsed));a.setStatus("IN_PROGRESS");
+        when(attemptRepository.findLockedById(2L)).thenReturn(Optional.of(a));return a;
+    }
+    @Test void asoSinglePaperAttemptShowsItsOwnPaperAndAllQuestionsImmediately() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticSinglePaperAsoAttempt(60);reasoningQuestion.setSection("PAPER_II");
+            when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(reasoningQuestion));
+            var dto=quizService.getAttemptState(2L,"keycloak-user-1");
+            assertThat(dto.getActivePaperId()).isEqualTo("PAPER_II");
+            assertThat(dto.getQuestions()).hasSize(1);
+            assertThat(dto.getQuestions().getFirst().getId()).isEqualTo(200L);
+            assertThat(dto.getPaperWindows()).hasSize(1);
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+    @Test void asoSinglePaperAnswerIsAllowedLateInItsOwnDuration() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            syntheticSinglePaperAsoAttempt(8000);reasoningQuestion.setSection("PAPER_II");
+            when(questionRepository.findById(200L)).thenReturn(Optional.of(reasoningQuestion));
+            var req=new SubmitAnswerRequestDTO();req.setQuestionId(200L);req.setSelectedOptionId(20L);
+            assertThatCode(()->quizService.submitAnswer(2L,"keycloak-user-1",req)).doesNotThrowAnyException();
+            verify(attemptAnswerRepository).save(any());
+        } finally {java.util.TimeZone.setDefault(old);}
+    }
+    @Test void asoSinglePaperCanSubmitImmediatelyWithoutWaitingForAPaperTwoWindow() {
+        var old=java.util.TimeZone.getDefault();java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+        try {
+            Attempt a=syntheticSinglePaperAsoAttempt(60);reasoningQuestion.setSection("PAPER_II");
+            when(questionRepository.findByQuiz_IdOrderByOrderIndexAsc(1L)).thenReturn(List.of(reasoningQuestion));
+            when(attemptAnswerRepository.findByAttempt_Id(2L)).thenReturn(List.of());
+            assertThatCode(()->quizService.submitAttempt(2L,"keycloak-user-1")).doesNotThrowAnyException();
+            assertThat(a.getStatus()).isEqualTo(QuizAttemptStatus.SUBMITTED.name());
         } finally {java.util.TimeZone.setDefault(old);}
     }
 

@@ -154,25 +154,29 @@ class AsoRealPostgresLifecycleTest {
         return json.writeValueAsString(node);
     }
 
-    /** All 300 of the synthetic fixture's real (eligible) question IDs, in
-     * the SAME deterministic order AsoDynamicAssemblyServiceTest's own
-     * writeFixture() emits them (PAPER_I's topics first, then PAPER_II's) --
-     * exactly what a genuine dynamic assembly would have decided for a
-     * brand-new attempt, just without re-deriving the selection logic here. */
-    List<String> allSyntheticQuestionIds() {
+    /** All 150 of the synthetic fixture's real (eligible) question IDs for ONE
+     * paper, in the SAME deterministic order AsoDynamicAssemblyServiceTest's
+     * own writeFixture() emits them -- exactly what a genuine dynamic
+     * assembly would have decided for a brand-new attempt, just without
+     * re-deriving the selection logic here. A real dynamic binding is always
+     * scoped to exactly one paper -- see
+     * AsoDynamicAssemblyService.assembleForNewAttempt() (ai-service), which
+     * requires a single paperId -- never both papers in one binding. */
+    List<String> syntheticQuestionIdsForPaper(String paperId) {
         return source.activeQuestionMetadata().stream()
+            .filter(m -> paperId.equals(m.paperId()))
             .map(AsoQuestionBankService.QuestionMetadata::questionId)
             .toList();
     }
 
-    Quiz createGenuinelyDynamicAsoQuiz(long seed, String language) throws Exception {
-        List<String> ids = allSyntheticQuestionIds();
-        assertThat(ids).hasSize(300);
+    Quiz createGenuinelyDynamicAsoQuiz(long seed, String language, String paperId) throws Exception {
+        List<String> ids = syntheticQuestionIdsForPaper(paperId);
+        assertThat(ids).hasSize(150);
         String binding = dynamicBinding(ids, language);
 
         Quiz quiz = new Quiz();
         quiz.setTitle("Real-Postgres dynamic ASO " + seed);
-        quiz.setDurationSeconds(18000); quiz.setSubCategory("TGPSC_ASO"); quiz.setCategory("COMPETITIVE_EXAM");
+        quiz.setDurationSeconds(9000); quiz.setSubCategory("TGPSC_ASO"); quiz.setCategory("COMPETITIVE_EXAM");
         quiz.setOwnerUserDetails(student); quiz.setGenerationStatus("READY"); quiz.setAsoSourceBinding(binding);
         quiz.setLanguage(language); quiz.setGenerationTier("BASIC");
         quiz = quizzes.save(quiz);
@@ -195,7 +199,7 @@ class AsoRealPostgresLifecycleTest {
     }
 
     @Test void startAttemptProducesPaperIFirstWithCorrectStructureAndNoAnswerKeyLeak() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(1, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(1, "ENGLISH", "PAPER_I");
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
 
         var start = engine.startAttempt(quiz.getId(), student.getUserId());
@@ -203,7 +207,9 @@ class AsoRealPostgresLifecycleTest {
         assertThat(start.getExamId()).isEqualTo("TGPSC_ASO");
         assertThat(start.getActivePaperId()).isEqualTo("PAPER_I");
         assertThat(start.getQuestions()).hasSize(150).allMatch(q -> "PAPER_I".equals(q.getSection()));
-        assertThat(start.getPaperWindows()).hasSize(2);
+        // A single-paper quiz has no second paper to transition into -- just
+        // the one window covering its whole duration, not two.
+        assertThat(start.getPaperWindows()).hasSize(1);
 
         String stateJson = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
             .writeValueAsString(start);
@@ -211,7 +217,7 @@ class AsoRealPostgresLifecycleTest {
     }
 
     @Test void answeringAndSubmittingScoresCorrectlyAgainstRealPostgres() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(2, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(2, "ENGLISH", "PAPER_I");
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
 
         var start = engine.startAttempt(quiz.getId(), student.getUserId());
@@ -225,26 +231,19 @@ class AsoRealPostgresLifecycleTest {
         answerDto.setQuestionId(firstQuestionId); answerDto.setSelectedOptionId(correctOptionId);
         engine.submitAnswer(attemptId, student.getUserId(), answerDto);
 
-        // ASO's real rule: final submission only available once Paper II's
-        // window has opened (9000s in) -- AsoPaperPolicy.window()/answerAllowed().
-        assertThatThrownBy(() -> engine.submitAttempt(attemptId, student.getUserId()))
-            .isInstanceOf(com.togsyn.tech.exception.AttemptExpiredException.class);
-
-        // Force the attempt into its Paper II window directly (real exam
-        // rule is time-based; faking the clock here is simpler and no less
-        // real than driving an actual 9000-second wait).
-        jdbc.update("UPDATE attempts SET started_at = started_at - INTERVAL '9001 seconds' WHERE id = ?", attemptId);
-
+        // A single-paper quiz is its own complete, standalone test -- unlike
+        // the combined two-paper shape, it can be submitted immediately,
+        // the same as every other exam type on this platform.
         var result = engine.submitAttempt(attemptId, student.getUserId());
         assertThat(result.getTotalScore()).isEqualTo(1); // one correct answer, 1 mark, no negative marking
-        assertThat(result.getAnswers()).hasSize(300);
+        assertThat(result.getAnswers()).hasSize(150);
 
         assertThatThrownBy(() -> engine.getAttemptResult(attemptId, "someone-else"))
             .isInstanceOf(com.togsyn.tech.exception.UnauthorizedAccessException.class);
     }
 
     @Test void languageSwitchingOnAGenuinelyDynamicallyBoundAsoAttemptWorksAgainstRealPostgres() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(3, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(3, "ENGLISH", "PAPER_I");
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
 
         var start = engine.startAttempt(quiz.getId(), student.getUserId());
@@ -259,19 +258,19 @@ class AsoRealPostgresLifecycleTest {
     }
 
     @Test void exposureIsRecordedOnlyForTheDynamicPathWithTheRealBankVersionId() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(4, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(4, "ENGLISH", "PAPER_I");
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
 
         engine.startAttempt(quiz.getId(), student.getUserId());
 
         List<QuestionExposure> recorded = exposures.findByUserDetailsIdAndExamCategory(student.getId(), "TGPSC_ASO");
-        assertThat(recorded).hasSize(300);
-        assertThat(recorded.stream().map(QuestionExposure::getQuestionId).distinct().count()).isEqualTo(300);
+        assertThat(recorded).hasSize(150);
+        assertThat(recorded.stream().map(QuestionExposure::getQuestionId).distinct().count()).isEqualTo(150);
         assertThat(recorded).allMatch(e -> bankVersionId.equals(e.getApprovedBankVersionId()));
     }
 
     @Test void twoConcurrentStartAttemptCallsForTheSameAsoQuizAndStudentProduceExactlyOneAttemptAndOneExposureSet() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(5, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(5, "ENGLISH", "PAPER_I");
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -297,11 +296,11 @@ class AsoRealPostgresLifecycleTest {
         assertThat(attemptCount).isEqualTo(1);
 
         List<QuestionExposure> recorded = exposures.findByUserDetailsIdAndExamCategory(student.getId(), "TGPSC_ASO");
-        assertThat(recorded).hasSize(300); // exactly one full set, never duplicated by the loser
+        assertThat(recorded).hasSize(150); // exactly one full set, never duplicated by the loser
     }
 
     @Test void tenConcurrentStartAttemptCallsAcrossDifferentAsoStudentsEachGetTheirOwnIsolatedAttemptAndExposure() throws Exception {
-        Quiz sharedQuiz = createGenuinelyDynamicAsoQuiz(6, "ENGLISH");
+        Quiz sharedQuiz = createGenuinelyDynamicAsoQuiz(6, "ENGLISH", "PAPER_I");
         sharedQuiz.setOwnerUserDetails(null);
         quizzes.save(sharedQuiz);
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
@@ -336,12 +335,12 @@ class AsoRealPostgresLifecycleTest {
         assertThat(results.stream().map(AttemptStartResponseDTO::getAttemptId).distinct().count()).isEqualTo(n);
         for (UserDetails u : many) {
             var own = exposures.findByUserDetailsIdAndExamCategory(u.getId(), "TGPSC_ASO");
-            assertThat(own).hasSize(300).allMatch(e -> e.getUserDetailsId().equals(u.getId()));
+            assertThat(own).hasSize(150).allMatch(e -> e.getUserDetailsId().equals(u.getId()));
         }
     }
 
     @Test void attemptAndExposureCommitAtomicallyAFailureInExposureRecordingRollsBackTheAsoAttemptToo() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(7, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(7, "ENGLISH", "PAPER_I");
         QuestionExposureRepository failing = org.mockito.Mockito.mock(QuestionExposureRepository.class);
         org.mockito.Mockito.when(failing.save(org.mockito.ArgumentMatchers.any()))
             .thenThrow(new RuntimeException("synthetic unrelated DB failure"));
@@ -356,7 +355,7 @@ class AsoRealPostgresLifecycleTest {
     }
 
     @Test void requireAsoReadyRejectsAnAttemptWhoseBoundContentVersionChanged() throws Exception {
-        Quiz quiz = createGenuinelyDynamicAsoQuiz(8, "ENGLISH");
+        Quiz quiz = createGenuinelyDynamicAsoQuiz(8, "ENGLISH", "PAPER_I");
         ReflectionTestUtils.setField(engine, "questionExposureRepository", exposures);
         var start = engine.startAttempt(quiz.getId(), student.getUserId());
 
