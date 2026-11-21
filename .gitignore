@@ -45,3 +45,5 @@ generated_videos/
 .DS_Store
 __pycache__/
 *.pyc
+application-local.yaml
+BOOT-INF/
