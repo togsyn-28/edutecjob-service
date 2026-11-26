@@ -45,6 +45,7 @@ public class SecurityConfig {
 
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/integrations/instagram/callback").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/games-campaign/events").permitAll()
 
 
 
