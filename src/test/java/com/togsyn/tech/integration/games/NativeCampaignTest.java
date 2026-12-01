@@ -40,7 +40,7 @@ class NativeCampaignTest {
     }
 
     @Test
-    @EnabledIfEnvironmentVariable(named="GAMES_TEST_FFMPEG",matches="/.+")
+    @EnabledIfEnvironmentVariable(named="GAMES_TEST_FFMPEG",matches=".+")
     void generatedPuzzleAndAnswerReelsPassProductionMediaValidation() throws Exception {
         var art=new NativePuzzleArt();
         var p=NativePuzzle.generate(LocalDate.of(2026,12,7),"missing-number","hard",0);
