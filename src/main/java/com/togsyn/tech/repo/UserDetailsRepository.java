@@ -34,4 +34,15 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
     @Query(value = "SELECT EXISTS (SELECT 1 FROM user_role ur JOIN roles r ON r.role_id = ur.role_id "
             + "WHERE ur.user_id = :userDetailsId AND r.role_code = 'role_admin')", nativeQuery = true)
     boolean isAdmin(@Param("userDetailsId") Long userDetailsId);
+
+    // Admin dashboard counts. Soft-deleted accounts are excluded.
+    @Query(value = "SELECT COUNT(*) FROM user_details u WHERE u.deleted IS NULL OR u.deleted = false",
+            nativeQuery = true)
+    long countActiveUsers();
+
+    @Query(value = "SELECT COUNT(DISTINCT ur.user_id) FROM user_role ur "
+            + "JOIN roles r ON r.role_id = ur.role_id "
+            + "JOIN user_details u ON u.id = ur.user_id "
+            + "WHERE r.role_code = :roleCode AND (u.deleted IS NULL OR u.deleted = false)", nativeQuery = true)
+    long countActiveUsersByRoleCode(@Param("roleCode") String roleCode);
 }
