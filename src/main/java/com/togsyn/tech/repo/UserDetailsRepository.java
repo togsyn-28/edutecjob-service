@@ -35,7 +35,8 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
             + "WHERE ur.user_id = :userDetailsId AND r.role_code = 'role_admin')", nativeQuery = true)
     boolean isAdmin(@Param("userDetailsId") Long userDetailsId);
 
-    // Admin dashboard stats.
+    // Admin dashboard stats. Equivalent to github/main's countActiveUsers()
+    // (same "exclude soft-deleted" semantics, derived-query instead of native).
     long countByDeletedFalse();
 
     long countByUpdatedDateAfter(LocalDateTime cutoff);

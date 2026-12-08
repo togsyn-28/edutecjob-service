@@ -20,7 +20,8 @@ public interface WalletTransactionRepository extends JpaRepository<WalletTransac
 
     // WalletTransaction only stores walletId (no JPA relation), so the owner is
     // resolved through Wallet -> UserDetails. Currency falls back to the wallet's
-    // because older recharge rows were saved without one.
+    // because older recharge rows (across both Stripe and Razorpay) were saved
+    // without one.
     @Query("""
     SELECT new com.togsyn.tech.dto.AdminWalletTransactionDTO(
         t.txnId, u.userId, u.firstName, u.lastName, u.email,
