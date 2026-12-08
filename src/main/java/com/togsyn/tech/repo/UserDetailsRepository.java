@@ -34,4 +34,21 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
     @Query(value = "SELECT EXISTS (SELECT 1 FROM user_role ur JOIN roles r ON r.role_id = ur.role_id "
             + "WHERE ur.user_id = :userDetailsId AND r.role_code = 'role_admin')", nativeQuery = true)
     boolean isAdmin(@Param("userDetailsId") Long userDetailsId);
+
+    // Admin dashboard stats.
+    long countByDeletedFalse();
+
+    long countByUpdatedDateAfter(LocalDateTime cutoff);
+
+    // Role-code count for every admin stats card (Trainers/Trainees/Job
+    // Seekers/Recruiters/Aspirants/Students K-12) -- matches the same
+    // role_code filter the click-through user list uses, so the card's
+    // number and what you see after clicking it are always the same
+    // population. Excludes soft-deleted accounts, same as countByDeletedFalse()
+    // above, so a deactivated-and-deleted user doesn't still count here.
+    @Query(value = "SELECT COUNT(DISTINCT ur.user_id) FROM user_role ur "
+            + "JOIN roles r ON r.role_id = ur.role_id "
+            + "JOIN user_details u ON u.id = ur.user_id "
+            + "WHERE r.role_code = :roleCode AND (u.deleted IS NULL OR u.deleted = false)", nativeQuery = true)
+    long countByRoleCode(@Param("roleCode") String roleCode);
 }
