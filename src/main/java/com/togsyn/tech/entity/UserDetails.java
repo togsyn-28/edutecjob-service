@@ -78,5 +78,13 @@ public class UserDetails {
     private String signupMedium;
     @Column(name = "signup_campaign")
     private String signupCampaign;
+    // Updated (throttled, at most once/minute) by LastSeenTrackingFilter on
+    // every authenticated request -- the only real activity signal in this
+    // schema, since auth is stateless JWT validation with no login event
+    // the backend ever observes. Null until this user's first authenticated
+    // request after this column existed. See AdminController.getStats()'s
+    // activeUsersToday/currentlyOnline for how this is used.
+    @Column(name = "last_seen_at")
+    private LocalDateTime lastSeenAt;
 
 }

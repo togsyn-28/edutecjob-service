@@ -9,8 +9,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>, JpaSpecificationExecutor<UserDetails> {
 
@@ -52,4 +54,16 @@ public interface UserDetailsRepository extends JpaRepository<UserDetails, Long>,
             + "JOIN user_details u ON u.id = ur.user_id "
             + "WHERE r.role_code = :roleCode AND (u.deleted IS NULL OR u.deleted = false)", nativeQuery = true)
     long countByRoleCode(@Param("roleCode") String roleCode);
+
+    // Real activity signal -- see UserDetails.lastSeenAt. Called with two
+    // different cutoffs from AdminController.getStats(): start-of-day for
+    // "Active Today", now-minus-5-minutes for "Currently Online".
+    long countByLastSeenAtAfter(LocalDateTime cutoff);
+
+    // Direct UPDATE (no entity load+save) since LastSeenTrackingFilter calls
+    // this on a large fraction of authenticated requests -- keep it cheap.
+    @Modifying
+    @Transactional
+    @Query("UPDATE UserDetails u SET u.lastSeenAt = :at WHERE u.id = :id")
+    void updateLastSeenAt(@Param("id") Long id, @Param("at") LocalDateTime at);
 }

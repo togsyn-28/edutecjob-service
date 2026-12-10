@@ -100,9 +100,10 @@ public class AdminController {
                 walletRepository.sumAllBalances(),
                 walletTransactionRepository.sumAmountByStatusAndTypes(TXN_STATUS_SUCCESS, REVENUE_TXN_TYPES),
                 contactUnlockRepository.count(),
-                userDetailsRepository.countByUpdatedDateAfter(startOfToday),
+                userDetailsRepository.countByLastSeenAtAfter(startOfToday),
                 jobRepository.count(),
-                jobApplicationRepository.count()
+                jobApplicationRepository.count(),
+                userDetailsRepository.countByLastSeenAtAfter(LocalDateTime.now().minusMinutes(5))
         );
 
         return ResponseEntity.ok(stats);

@@ -1,0 +1,1 @@
+ALTER TABLE user_details ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP;

@@ -102,7 +102,10 @@ class AdminControllerTest {
         when(walletTransactionRepository.sumAmountByStatusAndTypes(eq("SUCCESS"), any()))
                 .thenReturn(new BigDecimal("999.00"));
         when(contactUnlockRepository.count()).thenReturn(7L);
-        when(userDetailsRepository.countByUpdatedDateAfter(any())).thenReturn(3L);
+        // Called twice with different cutoffs (today, then last-5-min) --
+        // Mockito returns these in call order since both calls match the
+        // same any()-matched stub.
+        when(userDetailsRepository.countByLastSeenAtAfter(any())).thenReturn(3L, 1L);
         when(jobRepository.count()).thenReturn(50L);
         when(jobApplicationRepository.count()).thenReturn(80L);
 
@@ -119,7 +122,9 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.totalRevenue").value(999.00))
                 .andExpect(jsonPath("$.totalContactUnlocks").value(7))
                 .andExpect(jsonPath("$.totalJobs").value(50))
-                .andExpect(jsonPath("$.totalApplications").value(80));
+                .andExpect(jsonPath("$.totalApplications").value(80))
+                .andExpect(jsonPath("$.activeUsersToday").value(3))
+                .andExpect(jsonPath("$.currentlyOnline").value(1));
     }
 
     @Test

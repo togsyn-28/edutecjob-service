@@ -18,12 +18,11 @@ public class AdminStatsDTO {
     private BigDecimal totalWalletBalance;
     private BigDecimal totalRevenue;
     private long totalContactUnlocks;
-    // Proxy for "active today": no login/last-seen tracking exists in this
-    // schema today, so this counts accounts whose row was last updated
-    // (including by the user's own activity, e.g. profile/job actions)
-    // since midnight -- an undercount of pure read-only visits, not a true
-    // last-login metric.
+    // Distinct users with an authenticated request (see
+    // UserDetails.lastSeenAt / LastSeenTrackingFilter) since midnight.
     private long activeUsersToday;
     private long totalJobs;
     private long totalApplications;
+    // Distinct users with an authenticated request in the last 5 minutes.
+    private long currentlyOnline;
 }
