@@ -99,6 +99,7 @@ public class AdminController {
                 userDetailsRepository.countByRoleCode("role_k12_student"),
                 walletRepository.sumAllBalances(),
                 walletTransactionRepository.sumAmountByStatusAndTypes(TXN_STATUS_SUCCESS, REVENUE_TXN_TYPES),
+                walletTransactionRepository.sumAmountByStatusAndTypes(TXN_STATUS_SUCCESS, List.of(TransactionType.RECHARGE.name())),
                 contactUnlockRepository.count(),
                 userDetailsRepository.countByLastSeenAtAfter(startOfToday),
                 jobRepository.count(),

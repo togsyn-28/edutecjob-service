@@ -99,8 +99,10 @@ class AdminControllerTest {
         when(userDetailsRepository.countByRoleCode("role_aspirant")).thenReturn(12L);
         when(userDetailsRepository.countByRoleCode("role_k12_student")).thenReturn(8L);
         when(walletRepository.sumAllBalances()).thenReturn(new BigDecimal("12345.67"));
-        when(walletTransactionRepository.sumAmountByStatusAndTypes(eq("SUCCESS"), any()))
+        when(walletTransactionRepository.sumAmountByStatusAndTypes(eq("SUCCESS"), eq(List.of("CONTACT_UNLOCK", "DEBIT"))))
                 .thenReturn(new BigDecimal("999.00"));
+        when(walletTransactionRepository.sumAmountByStatusAndTypes(eq("SUCCESS"), eq(List.of("RECHARGE"))))
+                .thenReturn(new BigDecimal("1500.00"));
         when(contactUnlockRepository.count()).thenReturn(7L);
         // Called twice with different cutoffs (today, then last-5-min) --
         // Mockito returns these in call order since both calls match the
@@ -124,7 +126,8 @@ class AdminControllerTest {
                 .andExpect(jsonPath("$.totalJobs").value(50))
                 .andExpect(jsonPath("$.totalApplications").value(80))
                 .andExpect(jsonPath("$.activeUsersToday").value(3))
-                .andExpect(jsonPath("$.currentlyOnline").value(1));
+                .andExpect(jsonPath("$.currentlyOnline").value(1))
+                .andExpect(jsonPath("$.totalRecharged").value(1500.00));
     }
 
     @Test

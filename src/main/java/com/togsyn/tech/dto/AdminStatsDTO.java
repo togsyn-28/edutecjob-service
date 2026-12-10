@@ -17,6 +17,10 @@ public class AdminStatsDTO {
     private long totalK12Students;
     private BigDecimal totalWalletBalance;
     private BigDecimal totalRevenue;
+    // Money ever recharged into wallets (not yet spent + already spent) --
+    // a distinct figure from totalRevenue, which is only money actually
+    // consumed for a paid feature. See WalletTransactionRepository.
+    private BigDecimal totalRecharged;
     private long totalContactUnlocks;
     // Distinct users with an authenticated request (see
     // UserDetails.lastSeenAt / LastSeenTrackingFilter) since midnight.
