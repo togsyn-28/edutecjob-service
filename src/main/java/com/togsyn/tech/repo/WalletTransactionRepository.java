@@ -34,10 +34,19 @@ public interface WalletTransactionRepository extends JpaRepository<WalletTransac
 """)
     List<AdminWalletTransactionDTO> findAllWithOwnerByStatus(@Param("status") String status);
 
+    // Joins through Wallet the same way findAllWithOwnerByStatus() does --
+    // without this join, a handful of transactions whose wallet_id points
+    // at a wallet that no longer exists (orphaned rows, untraceable to any
+    // real user) got silently counted here but correctly excluded from the
+    // drill-down panel above, making the Total Revenue KPI disagree with
+    // what the panel showed when clicked. Same reasoning as the role-code
+    // stats cards: the number and what you see after clicking it must
+    // describe the same population.
     @Query("""
     SELECT COALESCE(SUM(t.amount), 0)
-    FROM WalletTransaction t
-    WHERE t.status = :status
+    FROM WalletTransaction t, Wallet w
+    WHERE t.walletId = w.walletId
+    AND t.status = :status
     AND t.txnType IN :types
 """)
     BigDecimal sumAmountByStatusAndTypes(
