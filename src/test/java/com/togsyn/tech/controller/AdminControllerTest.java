@@ -1,5 +1,6 @@
 package com.togsyn.tech.controller;
 
+import com.togsyn.tech.dto.AdminWalletBalanceDTO;
 import com.togsyn.tech.dto.AdminWalletTransactionDTO;
 import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.entity.Role;
@@ -155,6 +156,31 @@ class AdminControllerTest {
         when(userDetailsRepository.isAdmin(2L)).thenReturn(false);
 
         mockMvc.perform(get("/admin/wallet-transactions")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getWalletBalances_AdminCaller_ReturnsCurrentBalances() throws Exception {
+        when(mockJwt.getSubject()).thenReturn(ADMIN_USER_ID);
+        when(userDetailsRepository.findByUserId(ADMIN_USER_ID)).thenReturn(adminCaller());
+        when(userDetailsRepository.isAdmin(1L)).thenReturn(true);
+
+        AdminWalletBalanceDTO balance = new AdminWalletBalanceDTO(
+                "target-user-id", "Jane", "Doe", "jane@example.com", new BigDecimal("50.00"), "INR");
+        when(walletRepository.findAllNonZeroBalancesWithOwner()).thenReturn(List.of(balance));
+
+        mockMvc.perform(get("/admin/wallet-balances"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].userId").value("target-user-id"))
+                .andExpect(jsonPath("$[0].balance").value(50.00));
+    }
+
+    @Test
+    void getWalletBalances_NonAdminCaller_Returns403() throws Exception {
+        when(mockJwt.getSubject()).thenReturn(NON_ADMIN_USER_ID);
+        when(userDetailsRepository.findByUserId(NON_ADMIN_USER_ID)).thenReturn(nonAdminCaller());
+        when(userDetailsRepository.isAdmin(2L)).thenReturn(false);
+
+        mockMvc.perform(get("/admin/wallet-balances")).andExpect(status().isForbidden());
     }
 
     @Test

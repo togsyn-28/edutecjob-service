@@ -2,6 +2,7 @@ package com.togsyn.tech.controller;
 
 import com.togsyn.tech.dto.AdminStatsDTO;
 import com.togsyn.tech.dto.AdminUserSummaryDTO;
+import com.togsyn.tech.dto.AdminWalletBalanceDTO;
 import com.togsyn.tech.dto.AdminWalletTransactionDTO;
 import com.togsyn.tech.dto.UserDetailsDTO;
 import com.togsyn.tech.entity.TransactionType;
@@ -111,13 +112,24 @@ public class AdminController {
     }
 
     // Every successful recharge and deduction, newest first, with the
-    // wallet owner's name/email -- backs the Wallet Balance ("who
+    // wallet owner's name/email -- backs the Wallet Recharges ("who
     // recharged") and Total Revenue ("per-user recharged vs deducted")
     // drill-down panels on the admin dashboard.
     @GetMapping("/wallet-transactions")
     public ResponseEntity<List<AdminWalletTransactionDTO>> getWalletTransactions(@AuthenticationPrincipal Jwt jwt) {
         requireAdmin(jwt);
         return ResponseEntity.ok(walletTransactionRepository.findAllWithOwnerByStatus(TXN_STATUS_SUCCESS));
+    }
+
+    // Every user's CURRENT (unspent) wallet balance -- distinct from the
+    // transaction history above. This is what the Wallet Balance KPI
+    // actually means (money sitting unspent right now), so its drill-down
+    // must show this, not the all-time recharge history, which sums to a
+    // different, larger number (recharged money that's since been spent).
+    @GetMapping("/wallet-balances")
+    public ResponseEntity<List<AdminWalletBalanceDTO>> getWalletBalances(@AuthenticationPrincipal Jwt jwt) {
+        requireAdmin(jwt);
+        return ResponseEntity.ok(walletRepository.findAllNonZeroBalancesWithOwner());
     }
 
     @GetMapping("/users/{userId}")
